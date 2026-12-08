@@ -1,0 +1,117 @@
+{
+  "name": "WF4 Tracker & pengingat",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 19 * * *"
+            }
+          ]
+        }
+      },
+      "id": "a07c9b17-2035-5669-b484-24f5b15f8ef9",
+      "name": "Setiap 19:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.AGENT_API_URL }}/reminders",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "6cbcd5b6-9a3c-5d21-91f1-c2097fab88f7",
+      "name": "Ambil pengingat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const { deadlines, stale } = $input.first().json;\nconst messages = deadlines.map(j => ({ json: {\n  text: `⏰ H-${j.days_left}: ${j.title} — ${j.company} (deadline ${j.deadline}). Sudah dilamar?`\n    + (j.url && !j.url.startsWith('gmail:') ? `\\n🔗 ${j.url}` : '') } }));\nstale.forEach(j => messages.push({ json: {\n  text: `📬 Lamaran ${j.title} — ${j.company} sudah 14 hari tanpa kabar. Ada update? `\n    + 'Balas saja di chat, misalnya \"lamaran itu sudah interview\".' } }));\nreturn messages;"
+      },
+      "id": "9b2f0da0-2e0c-5091-911a-d16c8a8abb75",
+      "name": "Susun pengingat",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "options": {
+          "timeout": 300000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: $json.text, reply_markup: $json.reply_markup, disable_web_page_preview: true } }}"
+      },
+      "id": "014f98e3-b916-5ec4-ba7d-7093d7dfe64d",
+      "name": "Kirim ke Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Setiap 19:00": {
+      "main": [
+        [
+          {
+            "node": "Ambil pengingat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil pengingat": {
+      "main": [
+        [
+          {
+            "node": "Susun pengingat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Susun pengingat": {
+      "main": [
+        [
+          {
+            "node": "Kirim ke Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "pinData": {},
+  "id": "2cd4085988715095"
+}

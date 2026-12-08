@@ -1,0 +1,13 @@
+{
+  "skills": ["Python", "SQL", "Pandas", "Excel", "Power BI", "Statistika dasar", "Git", "Bahasa Inggris (TOEFL ITP 550)"],
+  "experiences": [
+    "Magang Data Analyst 6 bulan di PT Contoh Ritel Nusantara (Feb–Jul 2026): membuat dashboard penjualan mingguan di Power BI dan membersihkan data transaksi dengan Python/Pandas",
+    "Skripsi: analisis sentimen ulasan aplikasi e-wallet memakai Python (scikit-learn), akurasi model 84%",
+    "Asisten praktikum Basis Data (2 semester): membimbing 40 mahasiswa menulis query SQL",
+    "Proyek pribadi: scraper harga bahan pokok dari data terbuka pemerintah + visualisasi tren di Streamlit"
+  ],
+  "interests": ["data analyst", "business intelligence", "data science junior", "fintech", "e-commerce"],
+  "location": {"city": "Jakarta", "willing_to_relocate": false, "work_modes": ["remote", "hybrid", "onsite"]},
+  "expectations": {"level": ["intern", "junior"], "salary_min": 6000000, "currency": "IDR"},
+  "dealbreakers": ["sales/telemarketing berbasis target", "lowongan yang meminta biaya dari pelamar", "kontrak di luar Jabodetabek tanpa remote"]
+}

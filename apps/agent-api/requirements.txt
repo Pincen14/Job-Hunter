@@ -1,0 +1,13 @@
+# Versi utama dikunci (versi yang sudah dites); naikkan dengan sengaja lalu jalankan ulang tes.
+fastapi==0.165.2
+uvicorn[standard]==0.56.0
+langgraph==1.2.25
+langgraph-checkpoint-postgres==3.2.1
+psycopg[binary,pool]==3.3.9
+pydantic-settings==2.16.4
+httpx==0.29.0
+# Satu klien untuk semua provider berendpoint kompatibel OpenAI (Groq, Kenari, OpenRouter, Gemini, ...)
+langchain-openai==1.8.8
+# Server Langfuse self-host v2 → SDK v2 (lihat app/tracing.py)
+langfuse==2.60.10
+pytest==9.2.0

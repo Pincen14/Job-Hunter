@@ -1,0 +1,214 @@
+{
+  "name": "WF1 Collector",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * *"
+            }
+          ]
+        }
+      },
+      "id": "6dc2d4dc-57fe-53bf-b676-b74958694b9a",
+      "name": "Setiap 06:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "limit": 50,
+        "simple": false,
+        "filters": {
+          "q": "label:job-alert newer_than:1d"
+        },
+        "options": {}
+      },
+      "id": "20373e61-88b2-5621-9fad-f72b05fb8db9",
+      "name": "Gmail: job alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Satu email alert = satu item. ponytail: email berisi banyak lowongan belum dipecah per lowongan;\n// tambahkan parser per portal jika Normalizer sering gagal (needs_review).\nreturn $input.all().map(({ json: m }) => ({ json: {\n  source: 'email-alert',\n  url: `gmail:${m.id}`,\n  raw: [m.subject, m.text || m.textAsHtml || m.snippet].filter(Boolean).join('\\n').slice(0, 20000),\n}}));"
+      },
+      "id": "b79749f4-b302-5735-9156-8e181729c9de",
+      "name": "Email → lowongan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const feeds = ($env.RSS_FEEDS || '').split(',').map(s => s.trim()).filter(Boolean);\nreturn feeds.map(url => ({ json: { url } }));"
+      },
+      "id": "fa27c909-454d-5403-bef2-143377ff5595",
+      "name": "Daftar RSS",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {}
+      },
+      "id": "b79dfbfe-2dd4-5430-a915-0a394bc6adbb",
+      "name": "Baca RSS",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter(({ json: r }) => r.link).map(({ json: r }) => ({ json: {\n  source: 'rss', url: r.link,\n  raw: [r.title, r.contentSnippet || r.content || ''].join('\\n').slice(0, 20000),\n}}));"
+      },
+      "id": "ee81e39e-f861-5312-af46-d81464aae533",
+      "name": "RSS → lowongan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append"
+      },
+      "id": "7f8473d9-912a-56d6-86eb-ee94640a2a89",
+      "name": "Gabung",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        960,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const tg = (method, body) => this.helpers.httpRequest({\n  method: 'POST', url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/${method}`,\n  body: { chat_id: $env.TELEGRAM_CHAT_ID, ...body }, json: true,\n});\nconst api = (method, path, body) => this.helpers.httpRequest({\n  method, url: `${$env.AGENT_API_URL}${path}`, body, json: true, timeout: 300000,\n});\nconst clip = (text, max = 3900) => (text.length > max ? text.slice(0, max) + '…' : text);\n\n// Dedup kasar: buang URL yang sudah pernah diproses, lalu kirim sisanya ke screen_jobs (async + callback).\nconst items = $input.all().map(i => i.json).filter(i => i.url && i.raw);\nif (!items.length) return [];\nconst { urls } = await api('POST', '/jobs/unknown-urls', { urls: items.map(i => i.url) });\nconst fresh = items.filter(i => urls.includes(i.url));\nif (!fresh.length) return [{ json: { skipped: 'tidak ada lowongan baru' } }];\nconst run = await api('POST', '/runs', {\n  graph: 'screen_jobs', mode: 'async', input: { items: fresh },\n  callback_url: 'http://n8n:5678/webhook/screen-done',\n});\nreturn [{ json: { run_id: run.run_id, count: fresh.length } }];"
+      },
+      "id": "dc6298da-59b6-5d30-9ebf-0adb076bd2a8",
+      "name": "Buang URL lama & kirim ke agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Gmail: job alert": {
+      "main": [
+        [
+          {
+            "node": "Email → lowongan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daftar RSS": {
+      "main": [
+        [
+          {
+            "node": "Baca RSS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baca RSS": {
+      "main": [
+        [
+          {
+            "node": "RSS → lowongan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Setiap 06:00": {
+      "main": [
+        [
+          {
+            "node": "Gmail: job alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Daftar RSS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email → lowongan": {
+      "main": [
+        [
+          {
+            "node": "Gabung",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS → lowongan": {
+      "main": [
+        [
+          {
+            "node": "Gabung",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Gabung": {
+      "main": [
+        [
+          {
+            "node": "Buang URL lama & kirim ke agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "pinData": {},
+  "id": "18a52009b0a052d7"
+}

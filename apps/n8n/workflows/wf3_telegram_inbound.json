@@ -1,0 +1,187 @@
+{
+  "name": "WF3 Telegram masuk (tombol, link, chat)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "telegram",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "d26a00d2-6a18-52e0-9457-fe2052ab1ffd",
+      "name": "Telegram webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "4a850b9a-1596-5dd6-a0c6-04ab6f66831e"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Satu bot Telegram = satu webhook, jadi semua update masuk ke sini lalu dirutekan.\nconst { headers, body: update } = $input.first().json;\nif (headers['x-telegram-bot-api-secret-token'] !== $env.TELEGRAM_WEBHOOK_SECRET) return [];  // bukan dari Telegram\nconst chatId = String(update.callback_query?.message?.chat?.id ?? update.message?.chat?.id ?? '');\nif (chatId !== String($env.TELEGRAM_CHAT_ID)) return [];  // bot pribadi: abaikan orang lain\n\nconst cb = update.callback_query;\nif (cb) {\n  const [kind, id, flag] = (cb.data || '').split(':');\n  const route = { a: 'feedback', s: 'feedback', k: 'feedback', cf: 'confirm', pf: 'preference' }[kind];\n  return route ? [{ json: { route, kind, id, approved: flag === '1', callback_id: cb.id } }] : [];\n}\nconst text = (update.message?.text || '').trim();\nif (!text) return [];\nconst url = text.match(/https?:\\/\\/\\S+/)?.[0];\nreturn [{ json: url ? { route: 'link', url, text } : { route: 'chat', text } }];"
+      },
+      "id": "52ffca61-1a7c-5654-942a-8d49a7e1efe8",
+      "name": "Validasi & tentukan rute",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 5,
+        "output": "={{ {\"feedback\": 0, \"link\": 1, \"chat\": 2, \"confirm\": 3, \"preference\": 4}[$json.route] }}"
+      },
+      "id": "9944a012-5a00-5290-8d12-9a38eee12172",
+      "name": "Rute",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const tg = (method, body) => this.helpers.httpRequest({\n  method: 'POST', url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/${method}`,\n  body: { chat_id: $env.TELEGRAM_CHAT_ID, ...body }, json: true,\n});\nconst api = (method, path, body) => this.helpers.httpRequest({\n  method, url: `${$env.AGENT_API_URL}${path}`, body, json: true, timeout: 300000,\n});\nconst clip = (text, max = 3900) => (text.length > max ? text.slice(0, max) + '…' : text);\n\nconst { kind, id, callback_id } = $input.first().json;\nconst decision = { a: 'apply', s: 'save', k: 'skip' }[kind];\nawait api('POST', '/feedback', { job_id: id, decision });\nconst label = { apply: 'Siap! Kit lamaran sedang disiapkan…', save: 'Disimpan ⭐', skip: 'Dilewati' }[decision];\nawait this.helpers.httpRequest({ method: 'POST', json: true,\n  url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,\n  body: { callback_query_id: callback_id, text: label } });\nif (decision === 'apply') {\n  await api('POST', '/runs', { graph: 'application_kit', mode: 'async', input: { job_id: id },\n    callback_url: 'http://n8n:5678/webhook/kit-done' });\n}\nreturn [{ json: { decision } }];"
+      },
+      "id": "49bf9ec6-7cb7-5b9c-89f5-5b4159f599e5",
+      "name": "Tombol Lamar/Simpan/Lewati (WF3)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const tg = (method, body) => this.helpers.httpRequest({\n  method: 'POST', url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/${method}`,\n  body: { chat_id: $env.TELEGRAM_CHAT_ID, ...body }, json: true,\n});\nconst api = (method, path, body) => this.helpers.httpRequest({\n  method, url: `${$env.AGENT_API_URL}${path}`, body, json: true, timeout: 300000,\n});\nconst clip = (text, max = 3900) => (text.length > max ? text.slice(0, max) + '…' : text);\n\n// Input manual: ambil SATU halaman yang dikirim pengguna sendiri (bukan crawling), lalu nilai secara sync.\nconst { url } = $input.first().json;\nlet raw;\ntry {\n  const html = await this.helpers.httpRequest({ method: 'GET', url, timeout: 20000 });\n  raw = String(html).replace(/<(script|style)[\\s\\S]*?<\\/\\1>/gi, ' ').replace(/<[^>]+>/g, ' ')\n    .replace(/\\s+/g, ' ').trim().slice(0, 20000);\n} catch (e) {\n  await tg('sendMessage', { text: 'Halaman tidak bisa dibuka. Coba salin teks lowongannya ke sini.' });\n  return [];\n}\nconst run = await api('POST', '/runs', { graph: 'screen_jobs', mode: 'sync', input: { items: [{ source: 'telegram', url, raw }] } });\nif (run.status !== 'completed') {\n  await tg('sendMessage', { text: 'Maaf, lowongan ini gagal dinilai. Coba lagi nanti.' });\n  return [];\n}\nconst { top, caution, counts } = run.output.ranked;\nconst job = top[0];\nlet text;\nif (job) text = `${job.title} — ${job.company}: ${job.score}/100\\n💡 ${job.reason}`;\nelse if (caution[0]) text = `⚠️ Hati-hati: ${caution[0].risk_explanation}`;\nelse if (counts.duplicates) text = 'Lowongan ini sudah pernah masuk sebelumnya (duplikat).';\nelse text = 'Teks lowongan kurang jelas untuk dinilai otomatis.';\nconst buttons = job ? { inline_keyboard: [[\n  { text: '📝 Lamar', callback_data: `a:${job.job_id}` }, { text: '⭐ Simpan', callback_data: `s:${job.job_id}` },\n  { text: '⏭️ Lewati', callback_data: `k:${job.job_id}` }]] } : undefined;\nawait tg('sendMessage', { text, reply_markup: buttons });\nreturn [{ json: { status: run.status } }];"
+      },
+      "id": "1383ef47-08ac-5846-b5a8-5cf272f5eb5d",
+      "name": "Link lowongan manual (WF5)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const tg = (method, body) => this.helpers.httpRequest({\n  method: 'POST', url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/${method}`,\n  body: { chat_id: $env.TELEGRAM_CHAT_ID, ...body }, json: true,\n});\nconst api = (method, path, body) => this.helpers.httpRequest({\n  method, url: `${$env.AGENT_API_URL}${path}`, body, json: true, timeout: 300000,\n});\nconst clip = (text, max = 3900) => (text.length > max ? text.slice(0, max) + '…' : text);\n\nasync function replyChat(run) {\n  if (run.status === 'interrupted') {\n    const ask = run.interrupt || {};\n    const detail = ask.sebelum !== undefined ? `\\n\\nSebelum: ${JSON.stringify(ask.sebelum)}\\nSesudah: ${JSON.stringify(ask.sesudah)}` : '';\n    return tg('sendMessage', {\n      text: clip(`${ask.summary || 'Lanjutkan?'}${detail}`),\n      reply_markup: { inline_keyboard: [[\n        { text: '✅ Ya', callback_data: `cf:${run.run_id}:1` },\n        { text: '❌ Batal', callback_data: `cf:${run.run_id}:0` },\n      ]] },\n    });\n  }\n  if (run.status === 'completed') return tg('sendMessage', { text: clip(run.output.reply) });\n  return tg('sendMessage', { text: 'Maaf, ada error saat memproses pesanmu. Coba lagi sebentar lagi.' });\n}\n\nconst { text } = $input.first().json;\nawait tg('sendChatAction', { action: 'typing' });\nconst run = await api('POST', '/runs', { graph: 'chat', mode: 'sync', thread_id: `tg-${$env.TELEGRAM_CHAT_ID}`,\n  input: { message: text.slice(0, 4000) } });\nawait replyChat(run);\nreturn [{ json: { status: run.status } }];"
+      },
+      "id": "651ea7a5-5b81-5837-bcea-8f1687a2141f",
+      "name": "Chat Assistant (WF6)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const tg = (method, body) => this.helpers.httpRequest({\n  method: 'POST', url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/${method}`,\n  body: { chat_id: $env.TELEGRAM_CHAT_ID, ...body }, json: true,\n});\nconst api = (method, path, body) => this.helpers.httpRequest({\n  method, url: `${$env.AGENT_API_URL}${path}`, body, json: true, timeout: 300000,\n});\nconst clip = (text, max = 3900) => (text.length > max ? text.slice(0, max) + '…' : text);\n\nasync function replyChat(run) {\n  if (run.status === 'interrupted') {\n    const ask = run.interrupt || {};\n    const detail = ask.sebelum !== undefined ? `\\n\\nSebelum: ${JSON.stringify(ask.sebelum)}\\nSesudah: ${JSON.stringify(ask.sesudah)}` : '';\n    return tg('sendMessage', {\n      text: clip(`${ask.summary || 'Lanjutkan?'}${detail}`),\n      reply_markup: { inline_keyboard: [[\n        { text: '✅ Ya', callback_data: `cf:${run.run_id}:1` },\n        { text: '❌ Batal', callback_data: `cf:${run.run_id}:0` },\n      ]] },\n    });\n  }\n  if (run.status === 'completed') return tg('sendMessage', { text: clip(run.output.reply) });\n  return tg('sendMessage', { text: 'Maaf, ada error saat memproses pesanmu. Coba lagi sebentar lagi.' });\n}\n\nconst { id: runId, approved, callback_id } = $input.first().json;\nawait this.helpers.httpRequest({ method: 'POST', json: true,\n  url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,\n  body: { callback_query_id: callback_id, text: approved ? 'Diproses…' : 'Dibatalkan' } });\nlet run;\ntry {\n  run = await api('POST', `/runs/${runId}/resume`, { value: { approved }, mode: 'sync' });\n} catch (e) {\n  await tg('sendMessage', { text: 'Konfirmasi ini sudah kedaluwarsa atau sudah diproses.' });\n  return [];\n}\nawait replyChat(run);\nreturn [{ json: { status: run.status } }];"
+      },
+      "id": "5dbb6d69-5dc0-57b9-8e3b-60cc2e1ddc18",
+      "name": "Konfirmasi Ya/Batal chat",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const tg = (method, body) => this.helpers.httpRequest({\n  method: 'POST', url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/${method}`,\n  body: { chat_id: $env.TELEGRAM_CHAT_ID, ...body }, json: true,\n});\nconst api = (method, path, body) => this.helpers.httpRequest({\n  method, url: `${$env.AGENT_API_URL}${path}`, body, json: true, timeout: 300000,\n});\nconst clip = (text, max = 3900) => (text.length > max ? text.slice(0, max) + '…' : text);\n\nconst { id: runId, approved, callback_id } = $input.first().json;\nawait this.helpers.httpRequest({ method: 'POST', json: true,\n  url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,\n  body: { callback_query_id: callback_id, text: approved ? 'Disetujui' : 'Ditolak' } });\ntry {\n  const run = await api('POST', `/runs/${runId}/resume`, { value: { approved }, mode: 'sync' });\n  await tg('sendMessage', { text: run.output?.message || `Status: ${run.status}` });\n} catch (e) {\n  await tg('sendMessage', { text: 'Usulan ini sudah kedaluwarsa atau sudah diputuskan.' });\n}\nreturn [];"
+      },
+      "id": "a68b1e2d-b45a-5e25-bcdd-95ee99032b3f",
+      "name": "Persetujuan bobot mingguan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram webhook": {
+      "main": [
+        [
+          {
+            "node": "Validasi & tentukan rute",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validasi & tentukan rute": {
+      "main": [
+        [
+          {
+            "node": "Rute",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rute": {
+      "main": [
+        [
+          {
+            "node": "Tombol Lamar/Simpan/Lewati (WF3)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Link lowongan manual (WF5)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chat Assistant (WF6)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Konfirmasi Ya/Batal chat",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Persetujuan bobot mingguan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "pinData": {},
+  "id": "112b0472579958e9"
+}

@@ -1,0 +1,85 @@
+# Job Hunter
+
+Multi-agent system yang mengumpulkan lowongan kerja/magang setiap hari, menyaring lowongan bodong,
+menilai kecocokan dengan profilmu (lengkap dengan alasan), menyiapkan saran CV & cover letter tanpa
+mengarang pengalaman, dan bisa diajak konsultasi karier lewat Telegram (RAG).
+
+Dokumen desain: [BRIEF](docs/BRIEF.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [AGENTS](docs/AGENTS.md) · [PROMPTS](docs/PROMPTS.md)
+
+## Stack
+
+n8n (jadwal, Gmail, RSS, Telegram) · LangGraph + FastAPI (agent) · Postgres 16 + pgvector · Langfuse v2 (tracing) · Docker Compose.
+LLM lewat endpoint kompatibel OpenAI (Groq, Kenari, OpenRouter, Gemini, …) — ganti provider cukup di `.env`.
+
+## Menjalankan
+
+Butuh Docker Desktop.
+
+```powershell
+copy .env.example .env      # isi semua nilai "ganti-..." dengan string acak, lalu bagian LLM & Telegram
+docker compose up -d --build
+```
+
+| Layanan | Alamat |
+|---|---|
+| Agent API | http://localhost:8100 (port host bisa diubah lewat `AGENT_API_PORT`) |
+| n8n | http://localhost:5678 |
+| Langfuse | http://localhost:3000 (login: `LANGFUSE_INIT_USER_EMAIL` / `LANGFUSE_INIT_USER_PASSWORD` di `.env`) |
+| Postgres | localhost:5432 |
+
+### Agent (butuh LLM di `.env`: `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_FAST`, `LLM_STRONG`, `EMBEDDING_MODEL`)
+
+```bash
+docker compose exec agent-api python -m app.cli load-profile /data/profile.example.json
+docker compose exec agent-api python -m app.cli screen /data/samples/jobs.jsonl
+```
+
+`screen` mencetak pratinjau digest: top 10 + bagian "hati-hati" + jumlah duplikat. Semua graph juga bisa dipanggil lewat API:
+
+| Graph | Input `POST /runs` | Catatan |
+|---|---|---|
+| `screen_jobs` | `{"items": [{"source", "url", "raw"}]}` | normalizer → dedup per batch → red flag → fit scorer → ranker |
+| `application_kit` | `{"job_id": "..."}` | gap → CV → cover letter → claim checker (revisi maks 2×) |
+| `learn_preferences` | `{}` | interrupt menunggu persetujuan → resume `{"value": {"approved": true}}` |
+| `chat` | `{"message": "..."}` + `"thread_id"` | RAG; tool tulis interrupt minta konfirmasi |
+| `echo` | `{"message": "..."}` | graph uji interrupt/resume |
+
+### n8n
+
+Workflow ada di `apps/n8n/workflows/` (dibuat oleh `python apps/n8n/build_workflows.py`). Import:
+
+```bash
+MSYS_NO_PATHCONV=1 docker compose exec n8n n8n import:workflow --separate --input=/workflows/
+```
+
+Lalu, sekali saja:
+1. Buka http://localhost:5678, buat akun owner.
+2. **Telegram:** buat bot di @BotFather → isi `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET` di `.env`.
+3. **Tunnel HTTPS** (Cloudflare Tunnel / ngrok) ke port 5678 → isi `N8N_PUBLIC_URL`, `docker compose up -d n8n`, lalu daftarkan webhook:
+   `https://api.telegram.org/bot<TOKEN>/setWebhook?url=<N8N_PUBLIC_URL>/webhook/telegram&secret_token=<TELEGRAM_WEBHOOK_SECRET>`
+4. **Gmail:** buat kredensial Google OAuth di n8n, pasang di node "Gmail: job alert" (WF1), beri label `job-alert` pada email alert.
+5. Aktifkan workflow di n8n.
+
+### Tes
+
+```bash
+docker compose exec agent-api pytest     # semua tes; tes database memakai jobhunter_test, LLM diganti versi palsu
+```
+
+## Status
+
+| Fase | Isi | Status |
+|---|---|---|
+| 1 — Fondasi | Docker Compose, kontrak `/runs`, interrupt/resume, migrasi, tracing | ✅ |
+| 2 — `screen_jobs` | 5 agent + CLI + 30 lowongan contoh | ✅ kode & tes · ⏳ uji 30 lowongan dengan LLM asli (menunggu provider) |
+| 3 — Workflow n8n + chat | WF1–WF7, graph `chat` (RAG + tool) | ✅ kode, ter-import, HMAC callback teruji · ⏳ Telegram, tunnel, Gmail |
+| 4 — `application_kit` | gap, CV, cover letter, claim checker | ✅ kode & tes · ⏳ uji 10 contoh dengan LLM asli |
+| 5 — Learning & tracker | `learn_preferences`, WF4, WF7 | ✅ kode & tes · ⏳ uji end-to-end lewat Telegram |
+| 6 — Eval & dokumentasi | fit/scam/claim/chat eval, biaya per hari | — |
+
+**Keterbatasan yang diketahui:**
+- Satu email alert diperlakukan sebagai satu lowongan; email berisi banyak lowongan belum dipecah per portal.
+- Run mode async berjalan di proses API; jika API restart di tengah run, status run tertinggal `running`.
+- Callback ke n8n tidak di-retry dan belum memakai timestamp (aman selama hanya di jaringan Docker lokal).
+- Kolom `embedding` tanpa dimensi tetap: index HNSW belum bisa dibuat; cukup untuk pencarian 30 hari satu pengguna.
+- Langfuse v2 dipakai karena v3 butuh ClickHouse/Redis/MinIO (terlalu berat untuk laptop 8 GB); penghubung LangChain-nya buatan sendiri (`app/tracing.py`).

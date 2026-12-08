@@ -1,0 +1,88 @@
+{
+  "name": "WF2 Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "screen-done",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "5ebad8dc-cd18-590b-91ea-7e1fdfd9af41",
+      "name": "Callback screen-done",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "87a3557d-bf0b-5a6a-825e-087332eea192"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Callback dari agent-api ditandatangani HMAC-SHA256 atas body mentah (docs/ARCHITECTURE.md §13).\nconst crypto = require('crypto');\nconst raw = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst expected = 'sha256=' + crypto.createHmac('sha256', $env.CALLBACK_SECRET).update(raw).digest('hex');\nconst given = $input.first().json.headers['x-signature'] || '';\nif (given.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected))) {\n  throw new Error('Signature callback tidak valid, diabaikan');\n}\nconst run = JSON.parse(raw.toString('utf8'));\n\n// Digest Composer (template, tanpa LLM): format docs/PROMPTS.md → Digest Composer.\nif (run.status !== 'completed') {\n  return [{ json: { text: `⚠️ Penyaringan pagi gagal (${run.status}). Cek GET /runs/${run.run_id}.` } }];\n}\nconst { top, caution, needs_review, counts } = run.output.ranked;\nconst messages = [{ json: { text: `🗞️ Digest lowongan hari ini: ${top.length} pilihan dari ${counts.total} lowongan `\n  + `(${counts.duplicates} duplikat dibuang).` } }];\ntop.forEach((job, n) => messages.push({ json: {\n  text: `${n + 1}. ${job.title} — ${job.company} (${job.score}/100)\\n`\n    + `📍 ${job.location || '-'} · ${job.work_mode} · ⏰ deadline ${job.deadline || 'tidak disebut'}\\n`\n    + `💡 ${job.reason}` + (job.url && !job.url.startsWith('gmail:') ? `\\n🔗 ${job.url}` : ''),\n  reply_markup: { inline_keyboard: [[\n    { text: '📝 Lamar', callback_data: `a:${job.job_id}` },\n    { text: '⭐ Simpan', callback_data: `s:${job.job_id}` },\n    { text: '⏭️ Lewati', callback_data: `k:${job.job_id}` },\n  ]] },\n}}));\nif (caution.length) {\n  messages.push({ json: { text: '⚠️ Hati-hati\\n' + caution.map(j =>\n    `• ${j.title || '?'} — ${j.company || '?'}: ${j.risk_explanation}`).join('\\n') } });\n}\nif (needs_review.length) {\n  messages.push({ json: { text: `🔎 ${needs_review.length} lowongan gagal dibaca otomatis dan perlu dicek manual.` } });\n}\nreturn messages;"
+      },
+      "id": "a3aa3b91-214f-500f-a220-ef528dcbda9b",
+      "name": "Verifikasi & susun digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "options": {
+          "timeout": 300000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: $json.text, reply_markup: $json.reply_markup, disable_web_page_preview: true } }}"
+      },
+      "id": "014f98e3-b916-5ec4-ba7d-7093d7dfe64d",
+      "name": "Kirim ke Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Callback screen-done": {
+      "main": [
+        [
+          {
+            "node": "Verifikasi & susun digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verifikasi & susun digest": {
+      "main": [
+        [
+          {
+            "node": "Kirim ke Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "pinData": {},
+  "id": "2c9bd67fd81e50db"
+}

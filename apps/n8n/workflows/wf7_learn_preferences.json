@@ -1,0 +1,120 @@
+{
+  "name": "WF7 Belajar preferensi mingguan",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 20 * * 0"
+            }
+          ]
+        }
+      },
+      "id": "f77f69cf-3571-5e27-82e9-cfd5fca88e65",
+      "name": "Minggu 20:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AGENT_API_URL }}/runs",
+        "options": {
+          "timeout": 300000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"graph\": \"learn_preferences\", \"mode\": \"sync\", \"input\": {}}"
+      },
+      "id": "e9e3eb75-6005-5938-a955-7bf2e4aec941",
+      "name": "Jalankan learn_preferences",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const run = $input.first().json;\nif (run.status === 'interrupted') {\n  const p = run.interrupt;\n  return [{ json: {\n    text: `🧠 Usulan mingguan\\n${p.message}\\n\\nBobot baru: ${JSON.stringify(p.proposed_weights)}`,\n    reply_markup: { inline_keyboard: [[\n      { text: '✅ Setujui', callback_data: `pf:${run.run_id}:1` },\n      { text: '❌ Tolak', callback_data: `pf:${run.run_id}:0` }]] },\n  } }];\n}\nreturn [{ json: { text: `🧠 ${run.output?.message || 'Belajar preferensi gagal: ' + run.error}` } }];"
+      },
+      "id": "b66624fc-61a7-5707-9aca-3a46df184a77",
+      "name": "Susun usulan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "options": {
+          "timeout": 300000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: $json.text, reply_markup: $json.reply_markup, disable_web_page_preview: true } }}"
+      },
+      "id": "014f98e3-b916-5ec4-ba7d-7093d7dfe64d",
+      "name": "Kirim ke Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Minggu 20:00": {
+      "main": [
+        [
+          {
+            "node": "Jalankan learn_preferences",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jalankan learn_preferences": {
+      "main": [
+        [
+          {
+            "node": "Susun usulan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Susun usulan": {
+      "main": [
+        [
+          {
+            "node": "Kirim ke Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "pinData": {},
+  "id": "0fc6dec348bf5e52"
+}

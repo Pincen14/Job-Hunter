@@ -1,0 +1,88 @@
+{
+  "name": "WF3b Kit lamaran selesai",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kit-done",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "566ee006-83ec-5cf9-8cf3-aab766b31bad",
+      "name": "Callback kit-done",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "e66e0cf7-5595-5c45-b63c-2b8b0c48530e"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Callback dari agent-api ditandatangani HMAC-SHA256 atas body mentah (docs/ARCHITECTURE.md §13).\nconst crypto = require('crypto');\nconst raw = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst expected = 'sha256=' + crypto.createHmac('sha256', $env.CALLBACK_SECRET).update(raw).digest('hex');\nconst given = $input.first().json.headers['x-signature'] || '';\nif (given.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected))) {\n  throw new Error('Signature callback tidak valid, diabaikan');\n}\nconst run = JSON.parse(raw.toString('utf8'));\n\nif (run.status !== 'completed') {\n  return [{ json: { text: `⚠️ Kit lamaran gagal dibuat (${run.status}).` } }];\n}\nconst kit = run.output;\nconst messages = [];\nif (kit.needs_review) {\n  messages.push({ json: { text: `⚠️ Kit perlu kamu cek manual: ${kit.failed_step}. `\n    + 'Jangan kirim sebelum memastikan semua klaim sesuai pengalamanmu.' } });\n}\nif (kit.cv?.bullets?.length) {\n  messages.push({ json: { text: '📄 Saran poin CV\\n' + kit.cv.bullets.map(b => `• ${b.rewritten}`).join('\\n')\n    + (kit.cv.keywords?.length ? `\\n\\nKata kunci: ${kit.cv.keywords.join(', ')}` : '') } });\n}\nif (kit.cover_letter) {\n  messages.push({ json: { text: (`✉️ ${kit.cover_letter.subject}\\n\\n${kit.cover_letter.body}`).slice(0, 4000) } });\n}\nreturn messages.length ? messages : [{ json: { text: 'Kit lamaran kosong; coba lagi.' } }];"
+      },
+      "id": "cdfd05ac-8a0e-5bcc-b345-492e2dab6525",
+      "name": "Verifikasi & susun kit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "options": {
+          "timeout": 300000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: $json.text, reply_markup: $json.reply_markup, disable_web_page_preview: true } }}"
+      },
+      "id": "014f98e3-b916-5ec4-ba7d-7093d7dfe64d",
+      "name": "Kirim ke Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Callback kit-done": {
+      "main": [
+        [
+          {
+            "node": "Verifikasi & susun kit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verifikasi & susun kit": {
+      "main": [
+        [
+          {
+            "node": "Kirim ke Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "pinData": {},
+  "id": "5200211094a059fa"
+}
