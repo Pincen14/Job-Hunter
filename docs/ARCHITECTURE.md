@@ -122,17 +122,17 @@ Membaca feedback 7 hari terakhir (lowongan apa yang dilamar, disimpan, dilewati)
 
 | WF | Trigger | Langkah utama |
 |---|---|---|
-| WF1 Collector | Cron 06:00 | Gmail (label "job-alert") → parse link & isi → RSS read → hash URL → simpan mentah → POST /runs `screen_jobs` |
+| WF1 Collector | Cron 06:00 | Gmail (label "job-alert") → POST /emails/split (satu email → banyak lowongan) → RSS read → buang URL lama → POST /runs `screen_jobs` |
 | WF2 Digest | Webhook callback | Ambil top 10 + bagian "hati-hati" → format pesan → Telegram dengan inline button |
-| WF3 Telegram masuk | Webhook Telegram (satu bot = satu webhook) | Cek secret token & chat ID pengguna → Switch ke 5 cabang: **tombol Lamar/Simpan/Lewati** (POST /feedback; "Lamar" → POST /runs `application_kit` async) · **link** (= WF5) · **chat** (= WF6) · **konfirmasi Ya/Batal chat** (resume) · **persetujuan bobot** (resume) |
+| WF3 Telegram masuk | Webhook Telegram (satu bot = satu webhook) | Cek secret token & chat ID pengguna → Switch ke 6 cabang: **tombol Lamar/Simpan/Lewati** (POST /feedback; "Lamar" → POST /runs `application_kit` async; "Lewati" → tanya alasan) · **alasan Lewati** (POST /feedback/reason) · **link / teks tempelan** (= WF5) · **chat** (= WF6) · **konfirmasi Ya/Batal chat** (resume) · **persetujuan bobot** (resume) |
 | WF3b Kit selesai | Webhook callback `kit-done` | Verifikasi HMAC → kirim saran CV + cover letter ke Telegram |
 | WF4 Tracker | Cron harian 19:00 | GET /reminders → pengingat deadline H-3/H-1 & tanya kabar lamaran 14 hari; update status lewat chat |
-| WF5 Input manual | (cabang WF3) pesan berisi URL | Ambil satu halaman → POST /runs `screen_jobs` mode sync → balas skor + tombol |
+| WF5 Input manual | (cabang WF3) pesan berisi URL, teks lowongan panjang, atau `/nilai <teks>` | Pakai teks tempelan atau ambil satu halaman → POST /runs `screen_jobs` mode sync → balas skor + tombol |
 | WF6 Chat | (cabang WF3) pesan teks biasa | POST /runs `chat` mode sync (`thread_id` = chat Telegram) → balas; interrupt → tombol Ya/Batal → resume |
 | WF7 Belajar preferensi | Cron Minggu 20:00 | POST /runs `learn_preferences` sync → interrupt → tombol Setujui/Tolak → resume |
 
 Workflow disimpan sebagai file di `apps/n8n/workflows/` (dibuat oleh `apps/n8n/build_workflows.py`) dan di-import ke n8n.
-n8n tidak mengakses database langsung; ia memakai endpoint pendukung agent-api: `POST /jobs/unknown-urls` (dedup kasar URL), `POST /feedback`, `GET /reminders`.
+n8n tidak mengakses database langsung; ia memakai endpoint pendukung agent-api: `POST /emails/split`, `POST /jobs/unknown-urls` (dedup kasar URL), `POST /feedback`, `POST /feedback/reason`, `GET /reminders`.
 
 ## 8. Model data
 

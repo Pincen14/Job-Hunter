@@ -6,7 +6,7 @@ from langgraph.types import Command
 
 from app import repo
 from app.agents import preference_learner
-from app.agents.schemas import Pattern, PreferenceProposal
+from app.agents.schemas import Pattern, PreferenceProposal, WeightChange
 
 CONFIG = {"configurable": {"thread_id": "weekly"}}
 
@@ -19,7 +19,7 @@ def feedback(n):
 def graph(fake_llm, monkeypatch):
     fake_llm.on(PreferenceProposal, lambda p: PreferenceProposal(
         patterns=[Pattern(pattern="selalu melewati sales", examples=["Sales Executive"])],
-        proposed_weights={"sales": -3.0}, message_to_user="Turunkan bobot lowongan sales?"))
+        proposed_weights=[WeightChange(dimension="sales", weight=-3.0)], message_to_user="Turunkan bobot lowongan sales?"))
     saved = []
 
     async def save_weights(weights):

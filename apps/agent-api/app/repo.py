@@ -62,6 +62,8 @@ async def save_weights(weights: dict) -> int:
     return row["version"]
 
 
+MANUAL_SOURCE = "telegram"  # dikirim pengguna sendiri lewat bot (WF5)
+
 # --- screen_jobs -------------------------------------------------------------
 
 async def nearest_job(vector: list[float], window_days: int) -> tuple[str, float] | None:
@@ -91,9 +93,11 @@ async def save_screening(run_id: str | None, items: list[dict]) -> dict[str, str
             row = await (await conn.execute(
                 "INSERT INTO jobs (id, source, url, url_hash, raw_text, normalized, embedding, status, duplicate_of, deadline) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s::vector, %s, %s, %s) "
-                # URL sudah ada → pakai baris lama; jika dulu gagal dibaca (needs_review), isi dengan hasil baru.
+                # URL sudah ada → pakai baris lama; isi ulang hanya jika dulu gagal dibaca atau dikirim manual pengguna
+                # (dan hasil barunya berhasil dibaca).
                 "ON CONFLICT (url_hash) DO UPDATE SET "
-                + ", ".join(f"{col} = CASE WHEN jobs.status = 'needs_review' THEN EXCLUDED.{col} ELSE jobs.{col} END"
+                + ", ".join(f"{col} = CASE WHEN jobs.status = 'needs_review' OR (EXCLUDED.source = '{MANUAL_SOURCE}' "
+                            f"AND EXCLUDED.status <> 'needs_review') THEN EXCLUDED.{col} ELSE jobs.{col} END"
                             for col in ("raw_text", "normalized", "embedding", "status", "deadline"))
                 + " RETURNING id",
                 (item["job_id"], item.get("source") or "unknown", item.get("url"), _url_hash(item.get("url")),
@@ -132,6 +136,14 @@ async def insert_feedback(job_id: str, decision: str, reason: str | None) -> boo
         await conn.execute("INSERT INTO feedback (job_id, decision, reason) VALUES (%s, %s, %s)",
                            (job_id, decision, reason))
     return True
+
+
+async def set_skip_reason(job_id: str, reason: str) -> bool:
+    """Isi alasan pada keputusan 'skip' terbaru (bukan baris baru, supaya tidak terhitung dua keputusan)."""
+    row = await _fetchone(
+        "UPDATE feedback SET reason = %s WHERE id = (SELECT id FROM feedback WHERE job_id = %s AND decision = 'skip' "
+        "ORDER BY created_at DESC LIMIT 1) RETURNING id", (reason, job_id))
+    return row is not None
 
 
 REMINDER_DAYS = (3, 1)  # H-3 dan H-1

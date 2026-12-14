@@ -18,5 +18,5 @@ Feedback minggu ini:
 {feedback}
 
 Balas JSON:
-{"patterns": [{"pattern": "", "examples": []}], "proposed_weights": {},
+{"patterns": [{"pattern": "", "examples": []}], "proposed_weights": [{"dimension": "", "weight": 0.0}],
  "message_to_user": ""}

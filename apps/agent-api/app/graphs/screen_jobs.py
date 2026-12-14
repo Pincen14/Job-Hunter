@@ -90,6 +90,11 @@ async def dedup(state: ScreenState) -> dict:
         if match is not None:
             duplicates.append({**item, "duplicate_of": ok[match]["job_id"], "status": "screened"})
             continue
+        if item.get("source") == repo.MANUAL_SOURCE:
+            # Pengguna sengaja minta dinilai (sering: teks lengkap dari lowongan yang emailnya cuma ringkasan).
+            # ponytail: URL berbeda → jadi baris kedua di jobs; gabungkan jika mengganggu di pencarian chat.
+            unique.append(item)
+            continue
         nearest = await repo.nearest_job(vector, settings.dedup_window_days)
         if nearest and nearest[1] >= settings.dedup_threshold:
             duplicates.append({**item, "duplicate_of": nearest[0], "status": "screened"})

@@ -1,12 +1,14 @@
 """Pembungkus LLM yang asli (bukan FakeLLM) dengan klien palsu: jalur retry & error provider."""
 import asyncio
+import json
 
 import httpx
 import openai
 import pytest
+from langchain_openai import ChatOpenAI
 from langsmith.utils import tracing_is_enabled
 
-from app.agents import llm
+from app.agents import llm, schemas
 from app.agents.schemas import RedFlag
 
 REQUEST = httpx.Request("POST", "http://llm.test")
@@ -59,3 +61,36 @@ def test_api_key_salah_gagal_keras(monkeypatch):
 
 def test_tracing_langsmith_mati_selama_tes():
     assert not tracing_is_enabled()
+
+
+def strict_violations(node):
+    """Aturan strict mode Groq: semua field required, additionalProperties false, tanpa default."""
+    if isinstance(node, list):
+        return [v for item in node for v in strict_violations(item)]
+    if not isinstance(node, dict):
+        return []
+    found = ["default"] if "default" in node else []
+    if node.get("type") == "object":
+        if node.get("additionalProperties") is not False:
+            found.append("additionalProperties")
+        if set(node.get("properties", {})) != set(node.get("required", [])):
+            found.append("required")
+    return found + [v for value in node.values() for v in strict_violations(value)]
+
+
+@pytest.mark.parametrize("schema", [schemas.NormalizedJob, schemas.RedFlag, schemas.FitScore, schemas.GapAnalysis,
+                                    schemas.CvSuggestion, schemas.CoverLetter, schemas.ClaimCheck,
+                                    schemas.PreferenceProposal])
+def test_skema_yang_dikirim_patuh_strict_mode(schema):
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(400, json={"error": {"message": "stop"}})
+
+    model = ChatOpenAI(model="m", base_url="http://llm.test/v1", api_key="x", max_retries=0,
+                       http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(openai.BadRequestError):
+        model.with_structured_output(schema, method="json_schema").invoke("x")
+
+    assert strict_violations(sent[0]["response_format"]["json_schema"]["schema"]) == []

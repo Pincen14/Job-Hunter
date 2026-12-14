@@ -40,7 +40,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const { deadlines, stale } = $input.first().json;\nconst messages = deadlines.map(j => ({ json: {\n  text: `⏰ H-${j.days_left}: ${j.title} — ${j.company} (deadline ${j.deadline}). Sudah dilamar?`\n    + (j.url && !j.url.startsWith('gmail:') ? `\\n🔗 ${j.url}` : '') } }));\nstale.forEach(j => messages.push({ json: {\n  text: `📬 Lamaran ${j.title} — ${j.company} sudah 14 hari tanpa kabar. Ada update? `\n    + 'Balas saja di chat, misalnya \"lamaran itu sudah interview\".' } }));\nreturn messages;"
+        "jsCode": "const { deadlines, stale } = $input.first().json;\nconst messages = deadlines.map(j => ({ json: {\n  text: `⏰ H-${j.days_left}: ${j.title} — ${j.company} (deadline ${j.deadline}). Sudah dilamar?`\n    + (j.url?.startsWith('http') ? `\\n🔗 ${j.url}` : '') } }));\nstale.forEach(j => messages.push({ json: {\n  text: `📬 Lamaran ${j.title} — ${j.company} sudah 14 hari tanpa kabar. Ada update? `\n    + 'Balas saja di chat, misalnya \"lamaran itu sudah interview\".' } }));\nreturn messages;"
       },
       "id": "9b2f0da0-2e0c-5091-911a-d16c8a8abb75",
       "name": "Susun pengingat",

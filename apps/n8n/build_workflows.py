@@ -107,14 +107,17 @@ def workflow(name, nodes, connections):
 
 # --- WF1 Collector ------------------------------------------------------------------
 
-EMAIL_TO_JOBS = r"""
-// Satu email alert = satu item. ponytail: email berisi banyak lowongan belum dipecah per lowongan;
-// tambahkan parser per portal jika Normalizer sering gagal (needs_review).
-return $input.all().map(({ json: m }) => ({ json: {
-  source: 'email-alert',
-  url: `gmail:${m.id}`,
-  raw: [m.subject, m.text || m.textAsHtml || m.snippet].filter(Boolean).join('\n').slice(0, 20000),
-}}));
+EMAIL_TO_JOBS = TG + r"""
+// Satu email alert bisa berisi banyak lowongan; dipecah per lowongan oleh agent-api (app/email_split.py).
+const jobs = [];
+for (const { json: m } of $input.all()) {
+  const { items } = await api('POST', '/emails/split', {
+    id: String(m.id), subject: (m.subject || '').slice(0, 1000),
+    html: (m.html || m.textAsHtml || '').slice(0, 1900000), text: (m.text || m.snippet || '').slice(0, 1900000),
+  });
+  jobs.push(...items.map(json => ({ json })));
+}
+return jobs;
 """
 
 RSS_LIST = r"""
@@ -179,7 +182,7 @@ const messages = [{ json: { text: `🗞️ Digest lowongan hari ini: ${top.lengt
 top.forEach((job, n) => messages.push({ json: {
   text: `${n + 1}. ${job.title} — ${job.company} (${job.score}/100)\n`
     + `📍 ${job.location || '-'} · ${job.work_mode} · ⏰ deadline ${job.deadline || 'tidak disebut'}\n`
-    + `💡 ${job.reason}` + (job.url && !job.url.startsWith('gmail:') ? `\n🔗 ${job.url}` : ''),
+    + `💡 ${job.reason}` + (job.url?.startsWith('http') ? `\n🔗 ${job.url}` : ''),
   reply_markup: { inline_keyboard: [[
     { text: '📝 Lamar', callback_data: `a:${job.job_id}` },
     { text: '⭐ Simpan', callback_data: `s:${job.job_id}` },
@@ -192,9 +195,9 @@ if (caution.length) {
     `• ${j.title || '?'} — ${j.company || '?'}: ${j.risk_explanation}`).join('\n')) } });
 }
 if (needs_review.length) {
-  const links = needs_review.map(j => j.url).filter(u => u && !u.startsWith('gmail:'));
+  const links = needs_review.map(j => j.url).filter(u => u?.startsWith('http'));
   messages.push({ json: { text: clip(`🔎 ${needs_review.length} lowongan gagal dibaca otomatis, cek manual:\n`
-    + (links.length ? links.join('\n') : '(dari email alert, cek label job-alert di Gmail)')) } });
+    + (links.length ? links.join('\n') : '(tanpa link: cek label job-alert di Gmail, atau kirim ulang teksnya)')) } });
 }
 return messages;
 """
@@ -226,13 +229,24 @@ if (chatId !== String($env.TELEGRAM_CHAT_ID)) return [];  // bot pribadi: abaika
 const cb = update.callback_query;
 if (cb) {
   const [kind, id, flag] = (cb.data || '').split(':');
-  const route = { a: 'feedback', s: 'feedback', k: 'feedback', cf: 'confirm', pf: 'preference' }[kind];
-  return route ? [{ json: { route, kind, id, approved: flag === '1', callback_id: cb.id } }] : [];
+  const route = { a: 'feedback', s: 'feedback', k: 'feedback', r: 'reason', cf: 'confirm', pf: 'preference' }[kind];
+  return route ? [{ json: { route, kind, id, code: flag, approved: flag === '1', callback_id: cb.id,
+    message_id: cb.message.message_id } }] : [];
 }
 const text = (update.message?.text || '').trim();
 if (!text) return [];
 const url = text.match(/https?:\/\/\S+/)?.[0];
-return [{ json: url ? { route: 'link', url, text } : { route: 'chat', text } }];
+// Teks lowongan yang ditempel: perintah /nilai, atau teks panjang dengan minimal 2 kata khas lowongan.
+const pasted = text.replace(/^\/nilai(@\w+)?\s*/i, '');
+const forced = pasted !== text;
+const length = pasted.replace(/https?:\/\/\S+/g, '').trim().length;
+const signs = ['lowongan', 'kualifikasi', 'persyaratan', 'syarat', 'tanggung jawab', 'kirim cv', 'lamar', 'dibutuhkan', 'gaji',
+  'requirements', 'qualifications', 'responsibilities', 'hiring', 'apply'].filter(w => pasted.toLowerCase().includes(w));
+if ((forced && length >= 40) || (length >= 300 && signs.length >= 2)) {
+  const id = crypto.createHash('sha256').update(pasted).digest('hex').slice(0, 32);
+  return [{ json: { route: 'link', url: url || `teks:${id}`, raw: pasted } }];
+}
+return [{ json: url ? { route: 'link', url } : { route: 'chat', text } }];
 """
 
 FEEDBACK = TG + r"""
@@ -243,6 +257,12 @@ const label = { apply: 'Siap! Kit lamaran sedang disiapkan…', save: 'Disimpan 
 await this.helpers.httpRequest({ method: 'POST', json: true,
   url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
   body: { callback_query_id: callback_id, text: label } });
+if (decision === 'skip') {
+  const button = (text, code) => ({ text, callback_data: `r:${id}:${code}` });
+  await tg('sendMessage', { text: 'Dilewati karena apa? (opsional, membantu penilaian berikutnya)', reply_markup: { inline_keyboard: [
+    [button('💰 Gaji', 'g'), button('📍 Lokasi', 'l'), button('📈 Level', 'v')],
+    [button('🧭 Bidang', 'b'), button('🏢 Perusahaan', 'p'), button('🛠️ Syarat', 's')]] } });
+}
 if (decision === 'apply') {
   await api('POST', '/runs', { graph: 'application_kit', mode: 'async', input: { job_id: id },
     callback_url: '""" + CALLBACK_BASE + r"""/kit-done' });
@@ -250,16 +270,31 @@ if (decision === 'apply') {
 return [{ json: { decision } }];
 """
 
+REASON = TG + r"""
+const { id, code, callback_id, message_id } = $input.first().json;
+const reason = { g: 'gaji tidak sesuai', l: 'lokasi/mode kerja tidak cocok', v: 'level tidak sesuai',
+  b: 'bidang tidak diminati', p: 'kurang cocok dengan perusahaannya', s: 'syarat tidak terpenuhi' }[code];
+if (!reason) return [];
+await this.helpers.httpRequest({ method: 'POST', json: true,
+  url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+  body: { callback_query_id: callback_id } });
+await api('POST', '/feedback/reason', { job_id: id, reason });
+await tg('editMessageText', { message_id, text: `Dicatat: ${reason}.` });
+return [{ json: { reason } }];
+"""
+
 LINK = TG + r"""
-// Input manual: ambil SATU halaman yang dikirim pengguna sendiri (bukan crawling), lalu nilai secara sync.
-const { url } = $input.first().json;
-let raw;
-try {
+// Input manual: teks tempelan, atau SATU halaman yang dikirim pengguna sendiri (bukan crawling). Dinilai sync.
+const { url, raw: pasted } = $input.first().json;
+const MIN_PAGE_CHARS = 200;  // di bawah ini biasanya halaman login / butuh JavaScript
+let raw = pasted;
+if (!raw) try {
   const html = await this.helpers.httpRequest({ method: 'GET', url, timeout: 20000 });
   raw = String(html).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ').trim().slice(0, 20000);
+  if (raw.length < MIN_PAGE_CHARS) throw new Error('halaman kosong');
 } catch (e) {
-  await tg('sendMessage', { text: 'Halaman tidak bisa dibuka. Coba salin teks lowongannya ke sini.' });
+  await tg('sendMessage', { text: 'Halaman tidak bisa dibaca. Salin teks lowongannya ke sini, diawali /nilai.' });
   return [];
 }
 const run = await api('POST', '/runs', { graph: 'screen_jobs', mode: 'sync', input: { items: [{ source: 'telegram', url, raw }] } });
@@ -320,7 +355,7 @@ try {
 return [];
 """
 
-ROUTES = ["feedback", "link", "chat", "confirm", "preference"]
+ROUTES = ["feedback", "link", "chat", "confirm", "preference", "reason"]
 
 
 def wf3():
@@ -328,9 +363,9 @@ def wf3():
         "mode": "expression", "numberOutputs": len(ROUTES),
         "output": "={{ " + json.dumps({r: i for i, r in enumerate(ROUTES)}) + "[$json.route] }}",
     }, 480, 300)
-    branches = [("Tombol Lamar/Simpan/Lewati (WF3)", FEEDBACK), ("Link lowongan manual (WF5)", LINK),
+    branches = [("Tombol Lamar/Simpan/Lewati (WF3)", FEEDBACK), ("Link / teks lowongan manual (WF5)", LINK),
                 ("Chat Assistant (WF6)", CHAT), ("Konfirmasi Ya/Batal chat", CONFIRM),
-                ("Persetujuan bobot mingguan", PREFERENCE)]
+                ("Persetujuan bobot mingguan", PREFERENCE), ("Alasan Lewati", REASON)]
     nodes = [webhook("Telegram webhook", "telegram", 0, 300), code("Validasi & tentukan rute", ROUTE, 240, 300), switch]
     nodes += [code(name, js, 760, 60 + i * 120) for i, (name, js) in enumerate(branches)]
     connections = chain("Telegram webhook", "Validasi & tentukan rute", "Rute")
@@ -374,7 +409,7 @@ TRACKER = r"""
 const { deadlines, stale } = $input.first().json;
 const messages = deadlines.map(j => ({ json: {
   text: `⏰ H-${j.days_left}: ${j.title} — ${j.company} (deadline ${j.deadline}). Sudah dilamar?`
-    + (j.url && !j.url.startsWith('gmail:') ? `\n🔗 ${j.url}` : '') } }));
+    + (j.url?.startsWith('http') ? `\n🔗 ${j.url}` : '') } }));
 stale.forEach(j => messages.push({ json: {
   text: `📬 Lamaran ${j.title} — ${j.company} sudah 14 hari tanpa kabar. Ada update? `
     + 'Balas saja di chat, misalnya "lamaran itu sudah interview".' } }));

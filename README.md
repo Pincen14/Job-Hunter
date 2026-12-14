@@ -94,7 +94,9 @@ docker compose exec agent-api pytest     # semua tes; tes database memakai jobhu
 | 6 — Eval & dokumentasi | fit/scam/claim/chat eval, biaya per hari | — |
 
 **Keterbatasan yang diketahui:**
-- Satu email alert diperlakukan sebagai satu lowongan; email berisi banyak lowongan belum dipecah per portal.
+- Email alert dipecah per lowongan berdasarkan pola link portal (`app/email_split.py`). Portal yang membungkus link dengan pelacak buram
+  belum dikenali, jadi emailnya dibaca sebagai satu lowongan. Email alert juga biasanya hanya memuat ringkasan; untuk penilaian
+  lengkap, kirim teks lowongannya ke bot dengan `/nilai`.
 - Run mode async berjalan di proses API; jika API restart di tengah run, status run tertinggal `running`.
 - Callback ke n8n tidak di-retry dan belum memakai timestamp (aman selama hanya di jaringan Docker lokal).
 - Kolom `embedding` tanpa dimensi tetap: index HNSW belum bisa dibuat; cukup untuk pencarian 30 hari satu pengguna.

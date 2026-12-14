@@ -150,3 +150,13 @@ def test_thread_id_ditolak_untuk_graph_selain_chat(client):
     response = client.post("/runs", json={"graph": "echo", "thread_id": "x", "input": {"message": "a"}})
 
     assert response.status_code == 422
+
+
+def test_endpoint_pendukung_n8n(client):
+    html = "".join(f'<p><a href="https://id.jobstreet.com/job/{n}">Posisi {n}</a> PT {n}</p>' for n in (101, 102))
+
+    items = client.post("/emails/split", json={"id": "m", "html": html}).json()["items"]
+
+    assert [i["url"] for i in items] == ["https://id.jobstreet.com/job/101", "https://id.jobstreet.com/job/102"]
+    missing = {"job_id": str(uuid.uuid4()), "reason": "gaji"}
+    assert client.post("/feedback/reason", json=missing).status_code == 404

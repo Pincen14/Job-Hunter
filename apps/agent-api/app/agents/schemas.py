@@ -4,13 +4,24 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class Salary(BaseModel):
+def _drop_defaults(schema: dict) -> None:
+    for prop in schema.get("properties", {}).values():
+        prop.pop("default", None)
+
+
+class LLMOutput(BaseModel):
+    """Skema yang dikirim ke provider harus patuh strict mode (Groq/OpenAI): tanpa `default`, tanpa dict bebas.
+    Nilai bawaan tetap berlaku saat memvalidasi jawaban."""
+    model_config = ConfigDict(json_schema_extra=_drop_defaults)
+
+
+class Salary(LLMOutput):
     min: int | None = None
     max: int | None = None
     currency: str | None = "IDR"
 
 
-class NormalizedJob(BaseModel):
+class NormalizedJob(LLMOutput):
     title: str | None
     company: str | None
     location: str | None
@@ -24,13 +35,13 @@ class NormalizedJob(BaseModel):
     confidence: float = Field(ge=0, le=1)
 
 
-class RedFlag(BaseModel):
+class RedFlag(LLMOutput):
     risk: Literal["low", "medium", "high"]
     signals: list[str] = []
     explanation: str = ""
 
 
-class FitBreakdown(BaseModel):
+class FitBreakdown(LLMOutput):
     skills: int = Field(ge=0, le=35)
     level: int = Field(ge=0, le=20)
     interest: int = Field(ge=0, le=25)
@@ -38,7 +49,7 @@ class FitBreakdown(BaseModel):
     learned: int = Field(ge=0, le=10)
 
 
-class FitScore(BaseModel):
+class FitScore(LLMOutput):
     score: int = Field(ge=0, le=100)
     breakdown: FitBreakdown
     reasons: list[str] = Field(min_length=1, max_length=3)
@@ -46,46 +57,46 @@ class FitScore(BaseModel):
     confidence: float = Field(ge=0, le=1)
 
 
-class MetRequirement(BaseModel):
+class MetRequirement(LLMOutput):
     requirement: str
     evidence: str
 
 
-class PartialRequirement(BaseModel):
+class PartialRequirement(LLMOutput):
     requirement: str
     note: str
 
 
-class GapAnalysis(BaseModel):
+class GapAnalysis(LLMOutput):
     met: list[MetRequirement] = []
     partial: list[PartialRequirement] = []
     missing: list[str] = []
     talking_points: list[str] = []
 
 
-class CvBullet(BaseModel):
+class CvBullet(LLMOutput):
     original_ref: str
     rewritten: str
 
 
-class CvSuggestion(BaseModel):
+class CvSuggestion(LLMOutput):
     bullets: list[CvBullet] = []
     keywords: list[str] = []
     section_order: list[str] = []
     notes: str = ""
 
 
-class CoverLetter(BaseModel):
+class CoverLetter(LLMOutput):
     subject: str
     body: str
 
 
-class UnsupportedClaim(BaseModel):
+class UnsupportedClaim(LLMOutput):
     claim: str
     why: str
 
 
-class ClaimCheck(BaseModel):
+class ClaimCheck(LLMOutput):
     model_config = ConfigDict(populate_by_name=True)
 
     unsupported_claims: list[UnsupportedClaim] = []
@@ -93,12 +104,17 @@ class ClaimCheck(BaseModel):
     fix_instructions: str = ""
 
 
-class Pattern(BaseModel):
+class Pattern(LLMOutput):
     pattern: str
     examples: list[str] = []
 
 
-class PreferenceProposal(BaseModel):
+class WeightChange(LLMOutput):
+    dimension: str
+    weight: float
+
+
+class PreferenceProposal(LLMOutput):
     patterns: list[Pattern] = []
-    proposed_weights: dict[str, float] = {}
+    proposed_weights: list[WeightChange] = []
     message_to_user: str

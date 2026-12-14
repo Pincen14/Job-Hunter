@@ -117,3 +117,32 @@ def test_lowongan_needs_review_bisa_dinilai_ulang():
     assert retryable == [url]
     assert job["normalized"]["title"] == "Data Analyst"
     assert after == []
+
+
+def test_alasan_lewati_mengisi_keputusan_skip_yang_sama():
+    async def scenario():
+        job = item("Sales", "https://x.example/5", [1.0, 0.0, 0.0])
+        job_id = (await repo.save_screening(None, [job]))[job["job_id"]]
+        before_skip = await repo.set_skip_reason(job_id, "gaji")
+        await repo.insert_feedback(job_id, "skip", None)
+        return before_skip, await repo.set_skip_reason(job_id, "gaji tidak sesuai"), await repo.recent_feedback(7)
+
+    before_skip, saved, feedback = run(scenario)
+    assert (before_skip, saved) == (False, True)
+    assert [(f["decision"], f["reason"]) for f in feedback] == [("skip", "gaji tidak sesuai")]
+
+
+def test_kiriman_manual_memperbarui_ringkasan_dari_email():
+    url = "https://x.example/ringkas"
+
+    async def scenario():
+        summary = item("Ringkasan email", url, [1.0, 0.0, 0.0])
+        job_id = (await repo.save_screening(None, [summary]))[summary["job_id"]]
+        titles = []
+        for title, source, extra in [("Dari email lagi", "email-alert", {}), ("Teks lengkap", "telegram", {}),
+                                     ("Gagal dibaca", "telegram", {"status": "needs_review"})]:
+            await repo.save_screening(None, [{**item(title, url, [1.0, 0.0, 0.0]), "source": source, **extra}])
+            titles.append((await repo.get_job(job_id))["normalized"]["title"])
+        return titles
+
+    assert run(scenario) == ["Ringkasan email", "Teks lengkap", "Teks lengkap"]

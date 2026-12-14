@@ -154,3 +154,20 @@ def test_ranker_membuang_lowongan_yang_deadline_nya_lewat():
     item = {"job_id": "old", "normalized": normalized("x", "PT X", "2026-12-07").model_dump(), "fit": fit(68).model_dump()}
 
     assert ranker.rank([item], TODAY)["top"] == []
+
+
+def test_kiriman_manual_tetap_dinilai_walau_mirip_lowongan_lama(graph, monkeypatch):
+    compiled, _ = graph
+
+    async def nearest_job(vector, days):
+        return "lama", 0.99
+
+    monkeypatch.setattr(repo, "nearest_job", nearest_job)
+
+    def top(source):
+        state = {"items": [{"source": source, "url": "u", "raw": RAW["data"]}], "profile": {"skills": ["SQL"]},
+                 "preference_weights": {}}
+        return asyncio.run(compiled.ainvoke(state, {"configurable": {"thread_id": source}}))["ranked"]["top"]
+
+    assert len(top("telegram")) == 1
+    assert top("email-alert") == []

@@ -42,7 +42,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Satu email alert = satu item. ponytail: email berisi banyak lowongan belum dipecah per lowongan;\n// tambahkan parser per portal jika Normalizer sering gagal (needs_review).\nreturn $input.all().map(({ json: m }) => ({ json: {\n  source: 'email-alert',\n  url: `gmail:${m.id}`,\n  raw: [m.subject, m.text || m.textAsHtml || m.snippet].filter(Boolean).join('\\n').slice(0, 20000),\n}}));"
+        "jsCode": "const tg = (method, body) => this.helpers.httpRequest({\n  method: 'POST', url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/${method}`,\n  body: { chat_id: $env.TELEGRAM_CHAT_ID, ...body }, json: true,\n});\nconst api = (method, path, body) => this.helpers.httpRequest({\n  method, url: `${$env.AGENT_API_URL}${path}`, body, json: true, timeout: 300000,\n});\nconst clip = (text, max = 3900) => (text.length > max ? text.slice(0, max) + '…' : text);\n\n// Satu email alert bisa berisi banyak lowongan; dipecah per lowongan oleh agent-api (app/email_split.py).\nconst jobs = [];\nfor (const { json: m } of $input.all()) {\n  const { items } = await api('POST', '/emails/split', {\n    id: String(m.id), subject: (m.subject || '').slice(0, 1000),\n    html: (m.html || m.textAsHtml || '').slice(0, 1900000), text: (m.text || m.snippet || '').slice(0, 1900000),\n  });\n  jobs.push(...items.map(json => ({ json })));\n}\nreturn jobs;"
       },
       "id": "b79749f4-b302-5735-9156-8e181729c9de",
       "name": "Email → lowongan",

@@ -50,9 +50,9 @@ async def learn(state: LearnState) -> dict:
     proposal = await preference_learner.propose(state["preference_weights"], state["feedback"])
     if proposal is None:
         return {"status": "failed", "proposal": None, "message": "Gagal menyusun usulan; dicoba lagi minggu depan."}
-    if not proposal.proposed_weights:
-        return {"status": "no_change", "proposal": proposal.model_dump(), "message": proposal.message_to_user}
-    return {"proposal": proposal.model_dump(), "message": proposal.message_to_user}
+    if not proposal["proposed_weights"]:
+        return {"status": "no_change", "proposal": proposal, "message": proposal["message_to_user"]}
+    return {"proposal": proposal, "message": proposal["message_to_user"]}
 
 
 def needs_approval(state: LearnState) -> str:
