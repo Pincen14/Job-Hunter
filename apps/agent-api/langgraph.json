@@ -1,0 +1,11 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "screen_jobs": "./app/studio.py:screen_jobs",
+    "application_kit": "./app/studio.py:application_kit",
+    "learn_preferences": "./app/studio.py:learn_preferences",
+    "chat": "./app/studio.py:chat",
+    "echo": "./app/studio.py:echo"
+  },
+  "env": "../../.env"
+}

@@ -195,7 +195,12 @@ async def search_jobs(query: str, vector: list[float] | None, filters: dict, lim
     if filters.get("exclude_high_risk", True):
         where.append("coalesce(s.red_flag_risk, 'low') <> 'high'")
 
-    vector_rank = "row_number() OVER (ORDER BY j.embedding <=> %s::vector)" if vector else "NULL::bigint"
+    # Baris tanpa embedding tidak ikut peringkat makna.
+    vector_rank = ("CASE WHEN j.embedding IS NOT NULL THEN row_number() OVER (ORDER BY j.embedding <=> %s::vector) END"
+                   if vector else "NULL::bigint")
+    # Ada kata kunci/vektor → hanya kembalikan yang cocok, supaya chat bisa menjawab "tidak ada".
+    # ponytail: tanpa batas kemiripan minimum untuk vektor; kalibrasi setelah model embedding dipilih.
+    matches = (["tm"] if query else []) + (["vr IS NOT NULL"] if vector else [])
     text_rank = ("row_number() OVER (ORDER BY ts_rank(to_tsvector('simple', j.raw_text), "
                  "websearch_to_tsquery('simple', %s)) DESC)") if query else "NULL::bigint"
     text_match = "to_tsvector('simple', j.raw_text) @@ websearch_to_tsquery('simple', %s)" if query else "false"
@@ -208,6 +213,7 @@ async def search_jobs(query: str, vector: list[float] | None, filters: dict, lim
         f"ON true WHERE {' AND '.join(where)}) "
         "SELECT id, url, normalized, deadline, fit_score, reasons, red_flag_risk, "
         "coalesce(1.0 / (60 + vr), 0) + CASE WHEN tm THEN 1.0 / (60 + tr) ELSE 0 END AS relevance FROM c "
+        f"WHERE {' OR '.join(matches) or 'true'} "
         "ORDER BY relevance DESC, fit_score DESC NULLS LAST LIMIT %s"
     )
     return await _fetchall(sql, tuple(rank_params + params + [min(limit, SEARCH_LIMIT_MAX)]))

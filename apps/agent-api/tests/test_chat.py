@@ -123,3 +123,27 @@ def test_ubah_profil_tambah_dan_hapus_tanpa_duplikat():
 
 def test_parse_reply_teks_biasa_tetap_diterima():
     assert chat.parse_reply("halo") == {"reply": "halo", "citations": []}
+
+
+def test_dua_tool_tulis_sekaligus_hanya_yang_pertama_dijalankan():
+    def call(name):
+        return {"name": name, "args": {}, "id": name}
+
+    both = AIMessage("", tool_calls=[call("lihat_profil"), call("ubah_profil"), call("buat_kit_lamaran")])
+    reads = AIMessage("", tool_calls=[call("lihat_profil"), call("cari_lowongan")])
+
+    assert [c["name"] for c in chat.one_write_at_most(both).tool_calls] == ["ubah_profil"]
+    assert chat.one_write_at_most(reads) is reads
+
+
+def test_error_di_tool_dikembalikan_ke_llm_bukan_menggagalkan_chat(chat_with, monkeypatch):
+    graph, _ = chat_with(ai_tool_call("detail_lowongan", {"job_id": "#1111"}), AIMessage("ID-nya tidak valid."))
+
+    async def broken(job_id):
+        raise RuntimeError("invalid input syntax for type uuid")
+
+    monkeypatch.setattr(repo, "get_job", broken)
+
+    result = asyncio.run(graph.ainvoke({"message": "detail #1111"}, CONFIG))
+
+    assert result["reply"] == "ID-nya tidak valid."

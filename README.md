@@ -8,7 +8,7 @@ Dokumen desain: [BRIEF](docs/BRIEF.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) �
 
 ## Stack
 
-n8n (jadwal, Gmail, RSS, Telegram) · LangGraph + FastAPI (agent) · Postgres 16 + pgvector · Langfuse v2 (tracing) · Docker Compose.
+n8n (jadwal, Gmail, RSS, Telegram) · LangGraph + FastAPI (agent) · Postgres 16 + pgvector · LangSmith (tracing) · Docker Compose.
 LLM lewat endpoint kompatibel OpenAI (Groq, Kenari, OpenRouter, Gemini, …) — ganti provider cukup di `.env`.
 
 ## Menjalankan
@@ -24,7 +24,6 @@ docker compose up -d --build
 |---|---|
 | Agent API | http://localhost:8100 (port host bisa diubah lewat `AGENT_API_PORT`) |
 | n8n | http://localhost:5678 |
-| Langfuse | http://localhost:3000 (login: `LANGFUSE_INIT_USER_EMAIL` / `LANGFUSE_INIT_USER_PASSWORD` di `.env`) |
 | Postgres | localhost:5432 |
 
 ### Agent (butuh LLM di `.env`: `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_FAST`, `LLM_STRONG`, `EMBEDDING_MODEL`)
@@ -43,6 +42,23 @@ docker compose exec agent-api python -m app.cli screen /data/samples/jobs.jsonl
 | `learn_preferences` | `{}` | interrupt menunggu persetujuan → resume `{"value": {"approved": true}}` |
 | `chat` | `{"message": "..."}` + `"thread_id"` | RAG; tool tulis interrupt minta konfirmasi |
 | `echo` | `{"message": "..."}` | graph uji interrupt/resume |
+
+### Melihat flow agent (LangSmith)
+
+Isi `LANGSMITH_API_KEY` dan `LANGSMITH_TRACING=true` di `.env`, lalu `docker compose up -d agent-api`.
+Setiap run muncul di https://smith.langchain.com, project `job-hunter`, lengkap dengan input/output tiap node.
+**Isi trace dikirim ke server LangSmith**, termasuk profil dan teks lowongan.
+
+Gambar graph interaktif (Studio):
+
+```powershell
+.venv\Scripts\Activate.ps1
+pip install -r apps/agent-api/requirements-studio.txt
+cd apps/agent-api; langgraph dev
+```
+
+Studio terbuka di browser; pilih graph di kiri atas. Node yang membaca database tidak bisa dijalankan dari Studio,
+hanya dilihat. Untuk menjalankan graph utuh, pakai API atau CLI.
 
 ### n8n
 
@@ -82,4 +98,3 @@ docker compose exec agent-api pytest     # semua tes; tes database memakai jobhu
 - Run mode async berjalan di proses API; jika API restart di tengah run, status run tertinggal `running`.
 - Callback ke n8n tidak di-retry dan belum memakai timestamp (aman selama hanya di jaringan Docker lokal).
 - Kolom `embedding` tanpa dimensi tetap: index HNSW belum bisa dibuat; cukup untuk pencarian 30 hari satu pengguna.
-- Langfuse v2 dipakai karena v3 butuh ClickHouse/Redis/MinIO (terlalu berat untuk laptop 8 GB); penghubung LangChain-nya buatan sendiri (`app/tracing.py`).

@@ -12,9 +12,10 @@ import sys
 import uuid
 from pathlib import Path
 
+from langchain_core.tracers.langchain import wait_for_all_tracers
 from langgraph.checkpoint.memory import InMemorySaver
 
-from app import db, repo, runs, tracing
+from app import db, repo, runs
 from app.config import settings
 from app.graphs import screen_jobs
 
@@ -47,7 +48,7 @@ async def _with_db(work):
         await db.migrate(pool)
         return await work(pool)
     finally:
-        tracing.flush()
+        wait_for_all_tracers()
         await pool.close()
         db.pool = None
 

@@ -11,7 +11,6 @@ import psycopg
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from app import tracing
 from app.config import settings
 
 log = logging.getLogger(__name__)
@@ -155,7 +154,9 @@ async def execute(pool: AsyncConnectionPool, graph, graph_name: str, run_id: str
     """
     config = {
         "configurable": {"thread_id": thread_id or run_id, "api_run_id": run_id},
-        "callbacks": tracing.callbacks(run_id, graph_name),
+        # Trace LangSmith (aktif lewat env LANGSMITH_TRACING): run awal & resume tergabung per thread_id.
+        "run_name": graph_name,
+        "metadata": {"thread_id": thread_id or run_id, "api_run_id": run_id},
     }
     status, output, interrupt, error = "completed", None, None, None
     try:

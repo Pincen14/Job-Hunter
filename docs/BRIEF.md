@@ -51,4 +51,4 @@ Hindari scraping portal yang melarangnya di Terms of Service.
 | ToS portal lowongan | Pakai email alert, RSS, API resmi, dan input manual |
 | Penilaian bias ke kata kunci | Rubric penilaian eksplisit + belajar dari feedback |
 | Application kit mengarang pengalaman | Guardrail: hanya boleh memakai fakta dari profil; ada pengecek klaim |
-| Data pribadi profil | Disimpan lokal; tidak dikirim ke pihak lain selain LLM |
+| Data pribadi profil | Disimpan lokal; tidak dikirim ke pihak lain selain penyedia LLM dan LangSmith (trace, bisa dimatikan lewat `LANGSMITH_TRACING=false`) |

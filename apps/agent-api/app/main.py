@@ -4,11 +4,12 @@ from typing import Any, Literal
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from langchain_core.tracers.langchain import wait_for_all_tracers
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
-from app import db, runs, support_api, tracing
+from app import db, runs, support_api
 from app.config import settings
 from app.graphs import GRAPHS
 
@@ -23,7 +24,7 @@ async def lifespan(app: FastAPI):
     app.state.pool = db.pool = pool
     app.state.graphs = {name: build(checkpointer) for name, build in GRAPHS.items()}
     yield
-    tracing.flush()
+    wait_for_all_tracers()  # kirim trace LangSmith yang masih antre
     await pool.close()
     db.pool = None
 

@@ -26,7 +26,11 @@ def graph(fake_llm, monkeypatch):
         saved.append(weights)
         return len(saved)
 
+    async def load_weights():
+        return {"remote": 0.9}  # disetujui SETELAH usulan dibuat (snapshot usulan: 0.5)
+
     monkeypatch.setattr(repo, "save_weights", save_weights)
+    monkeypatch.setattr(repo, "load_weights", load_weights)
     return preference_learner_graph(), saved
 
 
@@ -59,7 +63,7 @@ def test_bobot_baru_hanya_disimpan_setelah_disetujui(graph):
     result = asyncio.run(compiled.ainvoke(Command(resume={"approved": True}), CONFIG))
 
     assert result["status"] == "approved"
-    assert saved == [{"remote": 0.5, "sales": -1.0}]
+    assert saved == [{"remote": 0.9, "sales": -1.0}]
 
 
 def test_usulan_ditolak_bobot_tidak_berubah(graph):

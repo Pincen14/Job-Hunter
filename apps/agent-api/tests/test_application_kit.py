@@ -4,10 +4,12 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app import repo
-from app.agents.schemas import ClaimCheck, CoverLetter, CvBullet, CvSuggestion, GapAnalysis, MetRequirement
+from app.agents.schemas import (ClaimCheck, CoverLetter, CvBullet, CvSuggestion, GapAnalysis, MetRequirement,
+                                UnsupportedClaim)
 from app.graphs import application_kit
 
 PROFILE = {"skills": ["SQL", "Python"], "experiences": ["Magang analis data 6 bulan di PT Contoh"]}
+FALSE_CLAIM = UnsupportedClaim(claim="memimpin tim data", why="profil hanya menyebut magang")
 JOB = {"title": "Data Analyst", "company": "PT Sinar Data", "must_have": ["SQL"]}
 
 
@@ -43,19 +45,22 @@ def test_kit_lolos_claim_check_tanpa_revisi(fake_llm, saved):
 
 
 def test_claim_gagal_direvisi_dengan_catatan_lalu_lolos(fake_llm, saved):
-    answers = iter([ClaimCheck(passed=False, fix_instructions="Hapus klaim memimpin tim"), ClaimCheck(passed=True)])
+    answers = iter([ClaimCheck(passed=True, unsupported_claims=[FALSE_CLAIM],
+                               fix_instructions="Hapus klaim memimpin tim"), ClaimCheck(passed=True)])
     fake_llm.on(ClaimCheck, lambda p: next(answers))
 
     result = _run()
 
     assert result["revisions"] == 1
     assert result["needs_review"] is False
-    letter_prompts = [prompt for _, schema, prompt in fake_llm.calls if schema == "CoverLetter"]
-    assert "Hapus klaim memimpin tim" in letter_prompts[-1]
+    for schema_name in ("CvSuggestion", "CoverLetter"):  # klaim bisa ada di keduanya → keduanya direvisi
+        prompts = [prompt for _, schema, prompt in fake_llm.calls if schema == schema_name]
+        assert len(prompts) == 2
+        assert "memimpin tim data" not in prompts[0] and "memimpin tim data" in prompts[1]
 
 
 def test_claim_tetap_gagal_setelah_dua_revisi_ditandai_needs_review(fake_llm, saved):
-    fake_llm.on(ClaimCheck, lambda p: ClaimCheck(passed=False, fix_instructions="masih ada klaim palsu"))
+    fake_llm.on(ClaimCheck, lambda p: ClaimCheck(passed=False, unsupported_claims=[FALSE_CLAIM]))
 
     result = _run()
 

@@ -24,10 +24,6 @@ class Settings(BaseSettings):
     dedup_threshold: float = 0.90
     dedup_window_days: int = 30
 
-    langfuse_host: str = "http://localhost:3000"
-    langfuse_public_key: str = ""
-    langfuse_secret_key: str = ""
-
     @field_validator("callback_allowed_prefix")
     @classmethod
     def _prefix_has_path(cls, value: str) -> str:
@@ -40,10 +36,6 @@ class Settings(BaseSettings):
     def is_callback_secret_valid(self) -> bool:
         secret = self.callback_secret
         return len(secret) >= MIN_SECRET_LENGTH and not secret.startswith("ganti")
-
-    @property
-    def is_tracing_enabled(self) -> bool:
-        return bool(self.langfuse_public_key and self.langfuse_secret_key)
 
 
 settings = Settings()

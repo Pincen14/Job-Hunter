@@ -133,3 +133,24 @@ def test_screen_jobs_tanpa_profil_gagal_dengan_pesan_jelas(fake_llm, monkeypatch
 
     with pytest.raises(ValueError, match="profil kosong"):
         asyncio.run(compiled.ainvoke({"items": []}, {"configurable": {"thread_id": "t"}}))
+
+
+def test_embedding_gagal_batch_tetap_dinilai(graph, monkeypatch):
+    compiled, _ = graph
+
+    async def broken(texts):
+        raise RuntimeError("provider embedding mati")
+
+    monkeypatch.setattr("app.agents.llm.embed", broken)
+    state = {"items": [{"source": "email", "url": "u", "raw": RAW["data"]}], "profile": {"skills": ["SQL"]},
+             "preference_weights": {}}
+
+    result = asyncio.run(compiled.ainvoke(state, {"configurable": {"thread_id": "e"}}))
+
+    assert len(result["ranked"]["top"]) == 1
+
+
+def test_ranker_membuang_lowongan_yang_deadline_nya_lewat():
+    item = {"job_id": "old", "normalized": normalized("x", "PT X", "2026-12-07").model_dump(), "fit": fit(68).model_dump()}
+
+    assert ranker.rank([item], TODAY)["top"] == []

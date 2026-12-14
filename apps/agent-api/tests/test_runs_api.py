@@ -127,3 +127,26 @@ def test_run_tidak_ada_404(client):
 
     assert client.get(f"/runs/{missing}").status_code == 404
     assert client.post(f"/runs/{missing}/resume", json={"value": 1}).status_code == 404
+
+
+def test_run_chat_baru_membatalkan_konfirmasi_lama_di_thread_yang_sama(client, monkeypatch):
+    old, other = str(uuid.uuid4()), str(uuid.uuid4())
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as conn:
+        for run_id, thread in ((old, "tg-a"), (other, "tg-b")):
+            conn.execute("INSERT INTO runs (id, graph, status, thread_id) VALUES (%s, 'chat', 'interrupted', %s)",
+                         (run_id, f"{thread}-{old}"))
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("tanpa LLM di tes ini")
+
+    monkeypatch.setattr("app.repo.load_profile", broken)
+    client.post("/runs", json={"graph": "chat", "mode": "sync", "thread_id": f"tg-a-{old}", "input": {"message": "hai"}})
+
+    assert client.post(f"/runs/{old}/resume", json={"value": {"approved": True}}).status_code == 409
+    assert client.get(f"/runs/{other}").json()["status"] == "interrupted"
+
+
+def test_thread_id_ditolak_untuk_graph_selain_chat(client):
+    response = client.post("/runs", json={"graph": "echo", "thread_id": "x", "input": {"message": "a"}})
+
+    assert response.status_code == 422

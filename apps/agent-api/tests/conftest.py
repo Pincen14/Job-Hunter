@@ -1,4 +1,10 @@
 """LLM & embedding palsu: tes tidak butuh API key dan hasilnya pasti."""
+import os
+
+# Tes tidak boleh mengirim trace ke LangSmith, walaupun .env menyalakannya. Harus sebelum LangChain diimpor.
+for _key in ("LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING", "LANGCHAIN_TRACING_V2"):
+    os.environ[_key] = "false"
+
 import pytest
 
 from app.agents import llm

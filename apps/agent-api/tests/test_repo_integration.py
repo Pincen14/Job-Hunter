@@ -67,6 +67,10 @@ def test_pencarian_hybrid_feedback_pengingat_dan_status_lamaran():
         by_keyword = await repo.search_jobs("analyst", None, {}, 5)
         by_vector = await repo.search_jobs("", [1.0, 0.0, 0.0], {"min_score": 70, "work_mode": "remote"}, 5)
         hidden_scam = await repo.search_jobs("admin", None, {}, 5)
+        hybrid = await repo.search_jobs("analyst", [1.0, 0.0, 0.0], {}, 5)
+        only_filter = await repo.search_jobs("", None, {"level": "junior"}, 5)
+        assert [str(r["id"]) for r in hybrid] == [str(r["id"]) for r in only_filter] == [job_id]
+        assert await repo.search_jobs("astronaut", None, {}, 5) == []  # tidak cocok → kosong
 
         assert await repo.insert_feedback(job_id, "save", None)
         assert not await repo.insert_feedback(str(uuid.uuid4()), "save", None)
@@ -96,3 +100,20 @@ def test_profil_dan_bobot_tersimpan():
     profile, weights = run(scenario)
     assert profile["skills"] == ["SQL", "Python"] and profile["location"] == {"city": "Bandung"}
     assert weights == {"remote": 0.5}
+
+
+def test_lowongan_needs_review_bisa_dinilai_ulang():
+    url = "https://x.example/gagal"
+
+    async def scenario():
+        failed = {"job_id": str(uuid.uuid4()), "source": "tes", "url": url, "raw": "%%%", "normalized": None,
+                  "status": "needs_review"}
+        ids = await repo.save_screening(None, [failed])
+        retryable = await repo.unknown_urls([url])
+        await repo.save_screening(None, [item("Data Analyst", url, [1.0, 0.0, 0.0])])
+        return retryable, await repo.get_job(ids[failed["job_id"]]), await repo.unknown_urls([url])
+
+    retryable, job, after = run(scenario)
+    assert retryable == [url]
+    assert job["normalized"]["title"] == "Data Analyst"
+    assert after == []

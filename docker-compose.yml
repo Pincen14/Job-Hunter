@@ -23,7 +23,6 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       TEST_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/jobhunter_test
-      LANGFUSE_HOST: http://langfuse:3000
     volumes:
       - ./data:/data:ro  # profil & sampel lowongan untuk CLI
     ports:
@@ -60,29 +59,6 @@ services:
       - ./apps/n8n/workflows:/workflows:ro
     ports:
       - "127.0.0.1:5678:5678"
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-  langfuse:
-    image: langfuse/langfuse:2
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/langfuse
-      NEXTAUTH_URL: http://localhost:3000
-      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET}
-      SALT: ${LANGFUSE_SALT}
-      TELEMETRY_ENABLED: "false"
-      LANGFUSE_INIT_ORG_ID: jobhunter
-      LANGFUSE_INIT_ORG_NAME: Job Hunter
-      LANGFUSE_INIT_PROJECT_ID: jobhunter
-      LANGFUSE_INIT_PROJECT_NAME: Job Hunter
-      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
-      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
-      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL}
-      LANGFUSE_INIT_USER_NAME: admin
-      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD}
-    ports:
-      - "127.0.0.1:3000:3000"
     depends_on:
       postgres:
         condition: service_healthy
