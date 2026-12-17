@@ -6,13 +6,21 @@ from langgraph.checkpoint.memory import InMemorySaver
 from app import repo
 from app.agents import claim_checker
 from app.agents.schemas import (ClaimReview, CoverLetter, CvBullet, CvSuggestion, GapAnalysis, MetRequirement,
-                                ReviewedClaim)
+                                SentenceVerdict)
 from app.graphs import application_kit
 
 PROFILE = {"skills": ["SQL", "Python"], "experiences": ["Magang analis data 6 bulan di PT Contoh"]}
-TRUE_CLAIM = ReviewedClaim(claim="menguasai SQL", evidence="SQL", supported=True)
-FALSE_CLAIM = ReviewedClaim(claim="memimpin tim data", supported=False, why="profil hanya menyebut magang")
-PASSED = ClaimReview(claims=[TRUE_CLAIM])
+
+
+def review(*unsupported_numbers, fix=""):
+    """Kit palsu punya 3 kalimat: subjek, isi surat, 1 poin CV. Nomor yang disebut = tidak didukung."""
+    return ClaimReview(fix_instructions=fix, verdicts=[
+        SentenceVerdict(n=n, is_claim=True, supported=n not in unsupported_numbers,
+                        evidence="" if n in unsupported_numbers else "magang analis data", why="tidak ada di profil")
+        for n in (1, 2, 3)])
+
+
+PASSED = review()
 JOB = {"title": "Data Analyst", "company": "PT Sinar Data", "must_have": ["SQL"]}
 
 
@@ -48,7 +56,7 @@ def test_kit_lolos_claim_check_tanpa_revisi(fake_llm, saved):
 
 
 def test_claim_gagal_direvisi_dengan_catatan_lalu_lolos(fake_llm, saved):
-    answers = iter([ClaimReview(claims=[TRUE_CLAIM, FALSE_CLAIM], fix_instructions="Hapus klaim memimpin tim"), PASSED])
+    answers = iter([review(2, fix="Hapus klaim memimpin tim data"), PASSED])
     fake_llm.on(ClaimReview, lambda p: next(answers))
 
     result = _run()
@@ -62,12 +70,14 @@ def test_claim_gagal_direvisi_dengan_catatan_lalu_lolos(fake_llm, saved):
 
 
 def test_claim_tetap_gagal_setelah_dua_revisi_ditandai_needs_review(fake_llm, saved):
-    fake_llm.on(ClaimReview, lambda p: ClaimReview(claims=[FALSE_CLAIM]))
+    fake_llm.on(ClaimReview, lambda p: review(2))
 
     result = _run()
 
     assert result["revisions"] == 2
     assert result["needs_review"] is True
+    assert result["cover_letter"]["body"] == ""  # kalimat no. 2 ("Isi surat") tidak pernah didukung → dihapus
+    assert "dihapus otomatis" in result["failed_step"]
     assert sum(1 for _, schema, _ in fake_llm.calls if schema == "CoverLetter") == 3  # draft awal + 2 revisi
 
 
@@ -81,16 +91,37 @@ def test_output_llm_tidak_valid_berhenti_dan_needs_review(fake_llm, saved):
     assert "cover_letter" not in result
 
 
-def test_klaim_tanpa_kutipan_tidak_lolos_walau_llm_bilang_didukung():
-    review = ClaimReview(claims=[TRUE_CLAIM, ReviewedClaim(claim="ikut kursus online", evidence=" ", supported=True)])
+def test_aturan_audit_dijalankan_kode():
+    numbered = ["Saya magang analis data 6 bulan di PT Contoh.", "Saya ikut kursus online.", "Saya ingin bergabung."]
+    source = '{"experiences": ["Magang analis data 6 bulan di PT Contoh"]}'
 
-    result = claim_checker.verdict(review)
+    def run(*verdicts):
+        return claim_checker.verdict(numbered, ClaimReview(verdicts=list(verdicts)), source)
 
-    assert result.passed is False
-    assert [c.claim for c in result.unsupported_claims] == ["ikut kursus online"]
+    ok = SentenceVerdict(n=1, is_claim=True, supported=True, evidence="Magang analis data 6 bulan di PT Contoh")
+    wish = SentenceVerdict(n=3, is_claim=False, supported=True)
+    invented_quote = SentenceVerdict(n=2, is_claim=True, supported=True, evidence="kursus online statistik lanjutan")
+
+    assert run(ok, wish, SentenceVerdict(n=2, is_claim=False, supported=True)).passed
+    assert [c.why for c in run(ok, wish).unsupported_claims] == ["kalimat ini tidak diperiksa"]
+    assert [c.why for c in run(ok, wish, invented_quote).unsupported_claims] == ["kutipan bukti tidak ditemukan di profil/lowongan"]
 
 
-def test_audit_tanpa_satu_pun_klaim_dianggap_gagal(fake_llm, saved):
-    fake_llm.on(ClaimReview, lambda p: ClaimReview(claims=[]))  # dokumen lamaran pasti memuat klaim
+def test_surat_dipecah_per_kalimat_termasuk_poin_cv():
+    letter = {"subject": "Lamaran Data Analyst", "body": "Saya magang 6 bulan. Mahir SQL.\n\nTerima kasih."}
+    cv = {"bullets": [{"original_ref": "x", "rewritten": "Membuat dashboard penjualan mingguan"}]}
 
-    assert _run()["failed_step"] == "claim_checker"
+    assert claim_checker.sentences(letter, cv) == ["Lamaran Data Analyst", "Saya magang 6 bulan.", "Mahir SQL.", "Terima kasih.",
+                                                   "Membuat dashboard penjualan mingguan"]
+
+
+def test_hapus_kalimat_menjaga_kalimat_lain_dan_poin_cv():
+    letter = {"subject": "Lamaran", "body": "Saya magang 6 bulan. Saya ikut kursus online. Terima kasih.\n\nHormat saya"}
+    cv = {"bullets": [{"original_ref": "a", "rewritten": "Membuat dashboard"}, {"original_ref": "b", "rewritten": "Memimpin tim"}]}
+
+    new_letter, new_cv = claim_checker.remove_sentences(letter, cv, {"Saya ikut kursus online.", "Memimpin tim"})
+
+    assert new_letter["body"] == "Saya magang 6 bulan. Terima kasih.\n\nHormat saya"
+    one_paragraph = {"subject": "x", "body": "Pembuka.\n\nSaya ikut kursus online.\n\nPenutup."}
+    assert claim_checker.remove_sentences(one_paragraph, None, {"Saya ikut kursus online."})[0]["body"] == "Pembuka.\n\nPenutup."
+    assert [b["rewritten"] for b in new_cv["bullets"]] == ["Membuat dashboard"]

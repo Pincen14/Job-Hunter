@@ -79,8 +79,7 @@ async def write_cover_letter(state: KitState) -> dict:
 
 
 async def check_claims(state: KitState) -> dict:
-    document = claim_checker.document_text(state["cover_letter"], state.get("cv"))
-    result = await claim_checker.check(state["profile"], state["normalized"], document)
+    result = await claim_checker.check(state["profile"], state["normalized"], state["cover_letter"], state.get("cv"))
     if result is None:
         return _failed("claim_checker")
     return {"claim_check": result.model_dump(by_alias=True)}
@@ -97,7 +96,12 @@ def revise(state: KitState) -> dict:
 
 
 def give_up(state: KitState) -> dict:
-    return _failed("claim_checker: klaim tidak didukung profil setelah 2 revisi")
+    """Setelah 2 revisi masih ada klaim tak didukung: hapus kalimatnya, jangan kirim karangan ke pengguna."""
+    flagged = {c["claim"] for c in state["claim_check"]["unsupported_claims"]}
+    letter, cv = claim_checker.remove_sentences(state["cover_letter"], state.get("cv"), flagged)
+    note = f"{len(flagged)} kalimat yang tidak didukung profil dihapus otomatis; baca ulang sebelum dikirim."
+    return {"cover_letter": letter, "cv": cv, "needs_review": True, "failed_step": note,
+            "claim_check": {**state["claim_check"], "removed": sorted(flagged)}}
 
 
 async def save(state: KitState) -> dict:

@@ -122,16 +122,17 @@ class UnsupportedClaim(LLMOutput):
     why: str
 
 
-class ReviewedClaim(LLMOutput):
-    claim: str
-    evidence: str = ""
+class SentenceVerdict(LLMOutput):
+    n: int
+    is_claim: bool
     supported: bool
+    evidence: str = ""
     why: str = ""
 
 
 class ClaimReview(LLMOutput):
-    """Jawaban LLM; lolos/tidaknya ditentukan claim_checker.verdict."""
-    claims: list[ReviewedClaim] = []
+    """Jawaban LLM per nomor kalimat; lolos/tidaknya ditentukan claim_checker.verdict."""
+    verdicts: list[SentenceVerdict] = []
     fix_instructions: str = ""
 
 

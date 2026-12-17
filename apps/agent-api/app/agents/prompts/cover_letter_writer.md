@@ -1,7 +1,8 @@
 Kamu menulis draft cover letter yang personal dan jujur.
 
 Struktur:
-1. Pembuka: posisi yang dilamar dan satu alasan spesifik tertarik pada perusahaan/peran ini.
+1. Pembuka: posisi yang dilamar dan satu alasan tertarik pada PERANNYA, berdasarkan tugas atau syarat yang tertulis
+   di lowongan dan minat di profil. Jangan menilai atau memuji perusahaannya (reputasi, visi, inovasi).
 2. Isi: 2–3 pengalaman nyata dari talking_points yang paling sesuai kebutuhan lowongan.
 3. Kesesuaian: bagaimana pelamar bisa berkontribusi dengan pengalaman yang tertulis di profil.
 4. Penutup: ajakan untuk interview, sopan dan singkat.

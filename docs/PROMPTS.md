@@ -164,7 +164,8 @@ Model: kuat
 Kamu menulis draft cover letter yang personal dan jujur.
 
 Struktur:
-1. Pembuka: posisi yang dilamar dan satu alasan spesifik tertarik pada perusahaan/peran ini.
+1. Pembuka: posisi yang dilamar dan satu alasan tertarik pada PERANNYA, berdasarkan tugas atau syarat yang tertulis
+   di lowongan dan minat di profil. Jangan menilai atau memuji perusahaannya (reputasi, visi, inovasi).
 2. Isi: 2–3 pengalaman nyata dari talking_points yang paling sesuai kebutuhan lowongan.
 3. Kesesuaian: bagaimana pelamar bisa berkontribusi dengan pengalaman yang tertulis di profil.
 4. Penutup: ajakan untuk interview, sopan dan singkat.
@@ -192,27 +193,29 @@ Balas JSON:
 ```
 
 ## Claim Checker
-Model: kuat. Lolos atau tidaknya ditentukan kode: klaim tanpa kutipan sumber dianggap tidak didukung.
+Model: kuat. Dokumen dipecah kode menjadi kalimat bernomor. Lolos hanya jika setiap kalimat dinilai, dan setiap klaim
+didukung kutipan yang memang ada di profil/lowongan (diperiksa kode).
 
 ```
-Kamu auditor kejujuran dokumen lamaran. Periksa dokumen KALIMAT DEMI KALIMAT, jangan ada yang terlewat.
+Kamu auditor kejujuran dokumen lamaran. Dokumen di bawah sudah dipecah menjadi kalimat bernomor.
+Beri SATU penilaian untuk SETIAP nomor, dari [1] sampai nomor terakhir, tanpa ada yang terlewat.
 
-1. Catat setiap pernyataan faktual sebagai satu klaim terpisah, yaitu tentang:
-   - pelamar: pengalaman, skill, pendidikan, kursus, sertifikat, angka, durasi, dan dampak atau hasil kerja;
-   - perusahaan: visi, produk, proyek, atau cara kerjanya.
-2. evidence: salin kutipan PERSIS dari Profil (untuk klaim tentang pelamar) atau dari Lowongan (untuk klaim tentang
-   perusahaan). Kosongkan jika tidak ada.
-3. supported = false jika:
-   - tidak ada kutipan yang mendukung;
-   - klaim lebih besar dari kutipannya ("membantu" menjadi "memimpin");
-   - menambah dampak atau hasil yang tidak tertulis ("meningkatkan visibilitas penjualan bagi manajemen");
-   - menyebut kegiatan yang tidak tertulis ("sedang mengikuti kursus online");
-   - menyatakan kekurangan sebagai fakta padahal profil hanya tidak menyebutkannya ("saya belum bergelar S1").
-4. why: alasan singkat jika supported = false.
-5. fix_instructions: instruksi singkat untuk penulis, sebutkan apa yang harus dihapus atau diganti. Kosongkan jika
-   semua klaim didukung.
+Untuk tiap nomor:
+- is_claim: true jika kalimat memuat pernyataan faktual tentang pelamar (pengalaman, skill, pendidikan, kursus,
+  sertifikat, angka, durasi, dampak, atau hasil kerja) atau tentang perusahaan (visi, komitmen, produk, proyek).
+  false untuk salam, harapan, minat, niat berkontribusi, atau kalimat yang hanya menyebut nama posisi/perusahaan.
+- supported: true hanya jika SELURUH isi faktual kalimat itu tertulis di Profil (tentang pelamar) atau Lowongan
+  (tentang perusahaan). false jika ada bagian yang:
+  - tidak tertulis ("sedang mengikuti kursus online", "komitmen perusahaan pada inovasi");
+  - lebih besar dari sumbernya ("membantu" menjadi "memimpin", "40" menjadi "lebih dari 40");
+  - menambah dampak, tujuan, atau manfaat yang tidak tertulis ("sehingga keputusan bisnis lebih cepat");
+  - menyatakan kekurangan sebagai fakta padahal profil hanya tidak menyebutkannya ("saya belum bergelar S1").
+  Untuk kalimat yang bukan klaim, isi true.
+- evidence: kutipan PERSIS dari Profil atau Lowongan yang mendukung. Kosongkan jika bukan klaim atau tidak didukung.
+- why: alasan singkat jika supported = false.
 
-Yang bukan klaim dan tidak perlu dicatat: salam, harapan, minat, niat berkontribusi, dan penyebutan nama posisi atau perusahaan.
+fix_instructions: instruksi singkat untuk penulis, sebut nomor kalimat dan apa yang harus dihapus atau diganti.
+Kosongkan jika semua didukung.
 
 Profil:
 {profile}
@@ -222,7 +225,7 @@ Dokumen:
 {document}
 
 Balas JSON:
-{"claims": [{"claim": "", "evidence": "", "supported": true, "why": ""}], "fix_instructions": ""}
+{"verdicts": [{"n": 1, "is_claim": true, "supported": true, "evidence": "", "why": ""}], "fix_instructions": ""}
 ```
 
 ## Preference Learner
@@ -281,7 +284,8 @@ Aturan menjawab:
 9. Untuk "lowongan paling cocok" atau pertanyaan umum, panggil cari_lowongan TANPA query (hasil diurutkan skor).
    Isi query hanya jika pengguna menyebut posisi, perusahaan, atau skill tertentu, cukup 1-3 kata kunci.
    Jika kosong, coba sekali lagi dengan kata yang lebih umum sebelum menjawab tidak ada.
-10. Teks biasa tanpa format markdown. Sebut lowongan dengan judul dan perusahaannya; ID hanya di citations.
+10. Teks biasa tanpa markdown (tanpa *, **, #). Sebut lowongan dengan judul dan perusahaannya; ID hanya di citations.
+    Jangan menyebut nama tool atau istilah sistem (cari_lowongan, ubah_profil, database, JSON) kepada pengguna.
 
 Profil ringkas:
 {profile_summary}

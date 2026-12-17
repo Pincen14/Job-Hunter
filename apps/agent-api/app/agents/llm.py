@@ -37,7 +37,7 @@ def chat_model(role: Role) -> ChatOpenAI:
         raise RuntimeError("LLM belum dikonfigurasi: isi LLM_BASE_URL, LLM_API_KEY, LLM_FAST, LLM_STRONG di .env")
     return ChatOpenAI(
         model=model, base_url=settings.llm_base_url, api_key=settings.llm_api_key,
-        temperature=0, max_retries=PROVIDER_RETRIES,
+        temperature=0, max_retries=PROVIDER_RETRIES, max_tokens=settings.llm_max_output_tokens,
         reasoning_effort=(settings.llm_light_effort or None) if role == "light" else None,
     )
 

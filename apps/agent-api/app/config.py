@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     llm_light_effort: str = ""  # mis. "low" untuk gpt-oss: Red Flag Checker berpikir lebih singkat; kosong = bawaan model
     llm_structured_method: str = "json_schema"  # atau function_calling / json_mode jika provider tidak mendukung
     llm_max_concurrency: int = 5
+    llm_max_output_tokens: int = 8192  # termasuk token "berpikir"; terlalu kecil → JSON terpotong
     llm_max_retries: int = 2  # retry output tidak valid; setelah itu item → needs_review
     embedding_base_url: str = ""  # kosong = sama dengan llm_base_url
     embedding_api_key: str = ""

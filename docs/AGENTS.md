@@ -102,7 +102,7 @@ Jika schema di dokumen ini berbeda dengan PROMPTS.md, **PROMPTS.md yang berlaku*
 
 ## Claim Checker
 - **Peran:** auditor kejujuran.
-- **Jobdesc:** memecah draft cover letter dan saran CV menjadi klaim, mencari kutipan pendukung tiap klaim di profil (atau lowongan, untuk klaim tentang perusahaan). Klaim tanpa kutipan dianggap tidak didukung.
+- **Jobdesc:** memecah draft cover letter dan saran CV menjadi klaim, kode memecah dokumen menjadi kalimat bernomor; LLM wajib menilai setiap kalimat dan memberi kutipan pendukung dari profil (atau lowongan, untuk klaim tentang perusahaan). Kode memeriksa: kalimat yang tidak dinilai, klaim tanpa kutipan, atau kutipan yang tidak ada di sumber = tidak didukung.
 - **Output:** `{ "unsupported_claims": [{"claim": "", "why": ""}], "pass": true, "fix_instructions": "" }`. Jika gagal, draft dikembalikan ke penulis (maks 2 kali), lalu ditandai untuk review manusia.
 
 ## Preference Learner
