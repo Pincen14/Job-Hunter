@@ -117,6 +117,15 @@ class CoverLetter(LLMOutput):
     body: str
 
 
+class CoverLetterDraft(LLMOutput):
+    """Bagian yang ditulis LLM; pengalaman dipilih per nomor dan ditempel kode apa adanya dari profil."""
+    subject: str
+    opening: str
+    experience_intro: str
+    experience_numbers: list[int]
+    closing: str
+
+
 class UnsupportedClaim(LLMOutput):
     claim: str
     why: str

@@ -79,7 +79,7 @@ def strict_violations(node):
 
 
 @pytest.mark.parametrize("schema", [schemas.NormalizedJob, schemas.RedFlag, schemas.FitJudgment, schemas.GapAnalysis,
-                                    schemas.CvSuggestion, schemas.CoverLetter, schemas.ClaimReview,
+                                    schemas.CvSuggestion, schemas.CoverLetterDraft, schemas.ClaimReview,
                                     schemas.PreferenceProposal])
 def test_skema_yang_dikirim_patuh_strict_mode(schema):
     sent = []

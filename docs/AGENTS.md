@@ -97,7 +97,7 @@ Jika schema di dokumen ini berbeda dengan PROMPTS.md, **PROMPTS.md yang berlaku*
 
 ## Cover Letter Writer
 - **Peran:** menulis draft cover letter.
-- **Jobdesc:** 3–4 paragraf, menyebut perusahaan dan posisi, mengaitkan 2–3 pengalaman nyata dengan kebutuhan lowongan, nada menyesuaikan budaya perusahaan.
+- **Jobdesc:** hybrid — LLM menulis subjek, pembuka (posisi + alasan tertarik pada perannya) dan penutup, lalu memilih 2–3 nomor pengalaman; kode menempelkan kalimat pengalaman dari profil **apa adanya** (tidak ditulis ulang, jadi tidak bisa dikarang). Claim Checker hanya menilai bagian yang ditulis LLM.
 - **Input:** hasil Gap Analyst + profil + lowongan.
 
 ## Claim Checker

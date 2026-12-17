@@ -6,7 +6,7 @@ Klaim lolos hanya jika LLM menyatakan didukung DAN kutipan buktinya benar-benar 
 import json
 import re
 
-from app.agents import llm
+from app.agents import cover_letter_writer, llm
 from app.agents.schemas import ClaimCheck, ClaimReview, CoverLetter, CvSuggestion, UnsupportedClaim
 
 MIN_EVIDENCE_OVERLAP = 0.7  # porsi kata kutipan yang harus ada di sumber (toleransi parafrase kecil)
@@ -64,7 +64,11 @@ def remove_sentences(cover_letter: dict, cv: dict | None, flagged: set[str]) -> 
 
 
 async def check(profile: dict, normalized: dict, cover_letter: CoverLetter | dict, cv: CvSuggestion | dict | None) -> ClaimCheck | None:
-    numbered = sentences(cover_letter, cv)
+    verbatim = cover_letter_writer.experiences(profile)
+    # baris pengalaman ditempel kode persis dari profil → pasti jujur, tidak perlu dinilai LLM
+    numbered = [s for s in sentences(cover_letter, cv) if not any(s.removeprefix("- ") in e for e in verbatim)]
+    if not numbered:
+        return ClaimCheck(unsupported_claims=[], passed=True, fix_instructions="")
     document = "\n".join(f"[{n}] {s}" for n, s in enumerate(numbered, 1))
     prompt = llm.render("claim_checker", profile=llm.as_json(profile), normalized=llm.as_json(normalized),
                         document=document)

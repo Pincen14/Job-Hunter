@@ -4,8 +4,8 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app import repo
-from app.agents import claim_checker
-from app.agents.schemas import (ClaimReview, CoverLetter, CvBullet, CvSuggestion, GapAnalysis, MetRequirement,
+from app.agents import claim_checker, cover_letter_writer
+from app.agents.schemas import (ClaimReview, CoverLetterDraft, CvBullet, CvSuggestion, GapAnalysis, MetRequirement,
                                 SentenceVerdict)
 from app.graphs import application_kit
 
@@ -28,7 +28,8 @@ JOB = {"title": "Data Analyst", "company": "PT Sinar Data", "must_have": ["SQL"]
 def saved(fake_llm, monkeypatch):
     fake_llm.on(GapAnalysis, lambda p: GapAnalysis(met=[MetRequirement(requirement="SQL", evidence="skills")]))
     fake_llm.on(CvSuggestion, lambda p: CvSuggestion(bullets=[CvBullet(original_ref="exp0", rewritten="Menganalisis data")]))
-    fake_llm.on(CoverLetter, lambda p: CoverLetter(subject="Lamaran Data Analyst", body="Isi surat"))
+    fake_llm.on(CoverLetterDraft, lambda p: CoverLetterDraft(subject="Lamaran Data Analyst", opening="Isi surat",
+                                                             experience_intro="", experience_numbers=[1], closing=""))
     store = {}
 
     async def save_kit(job_id, kit):
@@ -63,7 +64,7 @@ def test_claim_gagal_direvisi_dengan_catatan_lalu_lolos(fake_llm, saved):
 
     assert result["revisions"] == 1
     assert result["needs_review"] is False
-    for schema_name in ("CvSuggestion", "CoverLetter"):  # klaim bisa ada di keduanya → keduanya direvisi
+    for schema_name in ("CvSuggestion", "CoverLetterDraft"):  # klaim bisa ada di keduanya → keduanya direvisi
         prompts = [prompt for _, schema, prompt in fake_llm.calls if schema == schema_name]
         assert len(prompts) == 2
         assert "memimpin tim data" not in prompts[0] and "memimpin tim data" in prompts[1]
@@ -76,9 +77,10 @@ def test_claim_tetap_gagal_setelah_dua_revisi_ditandai_needs_review(fake_llm, sa
 
     assert result["revisions"] == 2
     assert result["needs_review"] is True
-    assert result["cover_letter"]["body"] == ""  # kalimat no. 2 ("Isi surat") tidak pernah didukung → dihapus
+    # kalimat no. 2 ("Isi surat") tidak pernah didukung → dihapus; pengalaman dari profil tetap
+    assert result["cover_letter"]["body"] == "- Magang analis data 6 bulan di PT Contoh"
     assert "dihapus otomatis" in result["failed_step"]
-    assert sum(1 for _, schema, _ in fake_llm.calls if schema == "CoverLetter") == 3  # draft awal + 2 revisi
+    assert sum(1 for _, schema, _ in fake_llm.calls if schema == "CoverLetterDraft") == 3  # draft awal + 2 revisi
 
 
 def test_output_llm_tidak_valid_berhenti_dan_needs_review(fake_llm, saved):
@@ -105,6 +107,33 @@ def test_aturan_audit_dijalankan_kode():
     assert run(ok, wish, SentenceVerdict(n=2, is_claim=False, supported=True)).passed
     assert [c.why for c in run(ok, wish).unsupported_claims] == ["kalimat ini tidak diperiksa"]
     assert [c.why for c in run(ok, wish, invented_quote).unsupported_claims] == ["kutipan bukti tidak ditemukan di profil/lowongan"]
+
+
+def test_pengalaman_ditempel_apa_adanya_dari_profil():
+    profile = {"experiences": ["Magang 6 bulan", "Skripsi sentimen", "Asisten praktikum", "Proyek scraper"]}
+    draft = CoverLetterDraft(subject="Lamaran", opening="Saya melamar.", experience_intro="Pengalaman saya:",
+                             experience_numbers=[3, 3, 99, 1, 2, 4], closing="Terima kasih.")
+
+    letter = cover_letter_writer.assemble(draft, profile)
+
+    # duplikat & nomor tak valid dibuang, maksimal 3
+    assert letter.body == "Saya melamar.\n\nPengalaman saya:\n- Asisten praktikum\n- Magang 6 bulan\n- Skripsi sentimen\n\nTerima kasih."
+    assert cover_letter_writer.experiences({"experiences": None}) == []
+    assert cover_letter_writer.experiences({"experiences": [{"role": "Magang", "desc": "dashboard"}]}) == ["Magang: dashboard"]
+    no_valid = draft.model_copy(update={"experience_numbers": [0, 42]})
+    assert "- Magang 6 bulan\n- Skripsi sentimen\n- Asisten praktikum" in cover_letter_writer.assemble(no_valid, profile).body
+
+
+def test_baris_pengalaman_verbatim_tidak_dinilai_llm(fake_llm):
+    seen = []
+    fake_llm.on(ClaimReview, lambda p: seen.append(p) or ClaimReview(verdicts=[
+        SentenceVerdict(n=1, is_claim=False, supported=True)], fix_instructions=""))
+    letter = {"subject": "", "body": "Saya melamar.\n\n- Magang analis data 6 bulan di PT Contoh"}
+
+    result = asyncio.run(claim_checker.check(PROFILE, JOB, letter, None))
+
+    assert result.passed
+    assert "[1] Saya melamar." in seen[0] and "[2]" not in seen[0]
 
 
 def test_surat_dipecah_per_kalimat_termasuk_poin_cv():
