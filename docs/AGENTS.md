@@ -13,7 +13,7 @@ Ringkasan tim:
 | Gap Analyst | LLM | Kuat | LangGraph |
 | CV Tailor | LLM | Kuat | LangGraph |
 | Cover Letter Writer | LLM | Kuat | LangGraph |
-| Claim Checker | LLM | Cepat | LangGraph |
+| Claim Checker | LLM | Kuat | LangGraph |
 | Preference Learner | LLM | Kuat | LangGraph |
 | Digest Composer | Non-LLM (template) | — | n8n WF2 |
 | Application Tracker | Non-LLM | — | n8n WF4 |
@@ -47,24 +47,33 @@ Jika schema di dokumen ini berbeda dengan PROMPTS.md, **PROMPTS.md yang berlaku*
 
 ## Deduplicator
 - **Peran:** memastikan satu lowongan hanya muncul sekali walau diposting di banyak portal.
-- **Jobdesc:** membandingkan embedding (judul + perusahaan + ringkasan) dengan lowongan 30 hari terakhir; di atas ambang kemiripan dianggap duplikat.
+- **Jobdesc:** membandingkan dengan lowongan di batch yang sama dan 30 hari terakhir, dalam dua lapis:
+  1. **Nama:** perusahaan sama (tanpa PT/CV/Tbk) dan kata di judul sama (urutan serta padanan Indonesia/Inggris diabaikan), kecuali kotanya berbeda.
+  2. **Makna:** kemiripan embedding di atas ambang. Dilewati jika embedding belum dipasang.
 - **Output:** `duplicate_of: job_id | null`.
 
 ## Red Flag Checker
-- **Peran:** satpam lowongan bodong.
-- **Jobdesc:** memeriksa sinyal risiko: meminta biaya pendaftaran/pelatihan, kontak hanya nomor pribadi, gaji tidak masuk akal untuk level, perusahaan tanpa jejak, meminta data sensitif di awal (KTP, rekening), bahasa terlalu menjanjikan.
+- **Peran:** pengingat hal yang perlu dipastikan sebelum melamar.
+- **Jobdesc:** mencatat fakta di teks lowongan:
+  - `high`: pelamar diminta membayar, atau diminta data sensitif sebelum wawancara (foto KTP, rekening, OTP, PIN). Masuk bagian "cek dulu sebelum melamar" dan tidak diberi skor.
+  - `medium`: nama perusahaan tidak disebut, kontak hanya nomor pribadi, atau menjanjikan pasti diterima. Tetap diberi skor, dengan catatan di digest.
+  - `low`: selain itu.
 - **Output:** `{ "risk": "low|medium|high", "signals": ["..."], "explanation": "" }`
-- **Guardrail:** menjelaskan alasan, tidak menuduh; keputusan akhir di pengguna.
+- **Guardrail:** melaporkan fakta dan saran, **tidak menilai atau menuduh perusahaan**. Besar gaji bukan pertimbangan. Bahasa Indonesia yang lugas. Keputusan akhir di pengguna.
 
 ## Fit Scorer
 - **Peran:** penilai kecocokan.
-- **Jobdesc:** menilai lowongan terhadap profil dengan rubric tetap:
-  - Kecocokan skill wajib (35)
-  - Kecocokan level & pengalaman (20)
-  - Keselarasan dengan minat (25)
-  - Lokasi & mode kerja (10)
-  - Preferensi yang dipelajari (10)
-  - Dealbreaker → skor maksimal 20
+- **Jobdesc:** LLM menjawab tiap kriteria beserta buktinya; **kode yang menghitung poin**, jadi jawaban yang sama selalu menghasilkan skor yang sama.
+
+| Kriteria | Maks | Cara menghitung |
+|---|---|---|
+| Skill wajib | 35 | 35 × rata-rata semua syarat: terpenuhi = 1, sebagian = 0,5, belum = 0. Terpenuhi tanpa bukti dari profil = 0. Sifat pribadi, pendidikan, dan syarat administratif tidak dihitung. Syarat tidak disebut = 15 |
+| Minat | 25 | Peran inti = 25 · berkaitan = 15 · jauh = 5 (skor total maks 50) · tidak ada hubungan = 0 (maks 30) |
+| Level | 20 | Sama dengan yang dicari = 20 · beda satu tingkat = 10 · lebih jauh = 0 · tidak disebut = 10 |
+| Lokasi & mode kerja | 10 | Sesuai atau remote = 10 · tidak disebut = 5 · tidak sesuai = 0 |
+| Preferensi yang dipelajari | 10 | Netral = 5, digeser bobot preferensi yang cocok (−1 sampai 1) |
+| Dealbreaker | – | Jika dilanggar, skor total maksimal 20 |
+
 - **Output:**
 ```json
 { "score": 0, "breakdown": {"skills": 0, "level": 0, "interest": 0, "location": 0, "learned": 0},
@@ -74,7 +83,7 @@ Jika schema di dokumen ini berbeda dengan PROMPTS.md, **PROMPTS.md yang berlaku*
 
 ## Ranker
 - **Peran:** menyusun urutan digest.
-- **Jobdesc:** urutkan berdasarkan skor, bonus kecil untuk deadline dekat, maksimal 2 lowongan per perusahaan di top 10, pisahkan bagian "hati-hati".
+- **Jobdesc:** urutkan berdasarkan skor, bonus kecil untuk deadline dekat, maksimal 2 lowongan per perusahaan di top 10, pisahkan bagian "cek dulu".
 
 ## Gap Analyst
 - **Peran:** melihat jarak antara syarat lowongan dan profil.
@@ -93,7 +102,7 @@ Jika schema di dokumen ini berbeda dengan PROMPTS.md, **PROMPTS.md yang berlaku*
 
 ## Claim Checker
 - **Peran:** auditor kejujuran.
-- **Jobdesc:** memecah draft cover letter dan saran CV menjadi klaim, mencocokkan tiap klaim dengan profil.
+- **Jobdesc:** memecah draft cover letter dan saran CV menjadi klaim, mencari kutipan pendukung tiap klaim di profil (atau lowongan, untuk klaim tentang perusahaan). Klaim tanpa kutipan dianggap tidak didukung.
 - **Output:** `{ "unsupported_claims": [{"claim": "", "why": ""}], "pass": true, "fix_instructions": "" }`. Jika gagal, draft dikembalikan ke penulis (maks 2 kali), lalu ditandai untuk review manusia.
 
 ## Preference Learner
@@ -103,7 +112,7 @@ Jika schema di dokumen ini berbeda dengan PROMPTS.md, **PROMPTS.md yang berlaku*
 
 ## Digest Composer
 - **Peran:** menyajikan hasil ke pengguna.
-- **Jobdesc:** format 10 lowongan teratas (judul, perusahaan, skor, 1 alasan utama, deadline, link) + bagian "hati-hati" + tombol aksi.
+- **Jobdesc:** format 10 lowongan teratas (judul, perusahaan, skor, 1 alasan utama, deadline, link) + bagian "cek dulu" + tombol aksi.
 - **Implementasi:** template string di n8n, tanpa LLM (formatnya sudah tetap; alasan utama diambil dari `reasons[0]` Fit Scorer).
 
 ## Application Tracker

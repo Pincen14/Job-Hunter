@@ -71,33 +71,45 @@ async def normalize(payload: dict) -> dict:
     return {"normalized": [{**item, "normalized": result.model_dump()}]}
 
 
+async def _embed(items: list[JobItem]) -> list[list[float] | None]:
+    try:
+        return await llm.embed([deduplicator.dedup_text(i["normalized"]) for i in items])
+    except llm.CONFIG_ERRORS:
+        raise
+    except Exception as exc:
+        # Tanpa embedding, dedup tetap jalan lewat nama perusahaan + judul; jangan buang batch.
+        log.warning("embedding tidak tersedia, dedup hanya berdasarkan nama: %s", exc)
+        return [None] * len(items)
+
+
+async def _duplicate_in_db(item: JobItem, recent: list[dict]) -> str | None:
+    by_name = next((r["id"] for r in recent if deduplicator.same_job(item["normalized"], r["normalized"])), None)
+    if by_name or not item.get("embedding"):
+        return by_name
+    nearest = await repo.nearest_job(item["embedding"], settings.dedup_window_days)
+    return nearest[0] if nearest and nearest[1] >= settings.dedup_threshold else None
+
+
 async def dedup(state: ScreenState) -> dict:
     ok = [i for i in state["normalized"] if i.get("normalized")]
     review = [i for i in state["normalized"] if not i.get("normalized")]
-    try:
-        vectors = await llm.embed([deduplicator.dedup_text(i["normalized"]) for i in ok])
-    except llm.CONFIG_ERRORS:
-        raise
-    except Exception:
-        # Embedding gagal → lewati dedup semantik hari ini (dedup URL di n8n tetap jalan); jangan buang batch.
-        log.exception("embedding batch gagal; dedup semantik dilewati")
-        return {"unique": ok, "results": review}
-    in_batch = deduplicator.batch_duplicates(vectors, settings.dedup_threshold)
+    recent = await repo.recent_jobs(settings.dedup_window_days) if ok else []
 
+    # ponytail: O(n²) dalam satu batch; cukup untuk ratusan lowongan per hari.
     unique, duplicates = [], []
-    for item, vector, match in zip(ok, vectors, in_batch):
+    for item, vector in zip(ok, await _embed(ok)):
         item = {**item, "embedding": vector}
-        if match is not None:
-            duplicates.append({**item, "duplicate_of": ok[match]["job_id"], "status": "screened"})
-            continue
-        if item.get("source") == repo.MANUAL_SOURCE:
+        match = next((i for i in unique + duplicates if deduplicator.is_duplicate(item, i, settings.dedup_threshold)), None)
+        if match:  # menunjuk ke lowongan aslinya, bukan ke duplikat lain
+            original = match.get("duplicate_of") or match["job_id"]
+        elif item.get("source") == repo.MANUAL_SOURCE:
             # Pengguna sengaja minta dinilai (sering: teks lengkap dari lowongan yang emailnya cuma ringkasan).
             # ponytail: URL berbeda → jadi baris kedua di jobs; gabungkan jika mengganggu di pencarian chat.
-            unique.append(item)
-            continue
-        nearest = await repo.nearest_job(vector, settings.dedup_window_days)
-        if nearest and nearest[1] >= settings.dedup_threshold:
-            duplicates.append({**item, "duplicate_of": nearest[0], "status": "screened"})
+            original = None
+        else:
+            original = await _duplicate_in_db(item, recent)
+        if original:
+            duplicates.append({**item, "duplicate_of": original, "status": "screened"})
         else:
             unique.append(item)
     return {"unique": unique, "results": duplicates + review}
@@ -117,8 +129,10 @@ async def assess(payload: dict) -> dict:
     if flag is None:
         return {"results": [{**item, "status": "needs_review"}]}
     item = {**item, "red_flag": flag.model_dump(), "status": "screened"}
-    if flag.risk == "high":  # bagian "hati-hati"; fit scorer dilewati (hemat token)
+    if flag.risk == "high":  # bagian "cek dulu"; fit scorer dilewati (hemat token)
         return {"results": [item]}
+    if not item["normalized"].get("title"):  # tanpa judul posisi tidak ada yang bisa dinilai
+        return {"results": [{**item, "status": "needs_review"}]}
     fit = await fit_scorer.score(payload["profile"], payload["preference_weights"], item["normalized"])
     if fit is None:
         return {"results": [{**item, "status": "needs_review"}]}

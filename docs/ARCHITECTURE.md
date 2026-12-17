@@ -70,7 +70,7 @@ flowchart TD
     N --> D["deduplicator<br/>(sekali per batch: sesama batch + 30 hari di DB)"]
     D --> A["assess<br/>(Send: paralel per lowongan unik)"]
     A --> RF{"red_flag_checker:<br/>risiko tinggi?"}
-    RF -->|"ya"| Q["hati-hati<br/>(fit scorer dilewati)"]
+    RF -->|"ya"| Q["cek dulu<br/>(fit scorer dilewati)"]
     RF -->|"tidak"| FS["fit_scorer"]
     Q & FS --> RK["ranker"]
     RK --> P["persist<br/>(jobs, job_scores)"]
@@ -79,7 +79,7 @@ flowchart TD
 
 - Dedup dijalankan **sekali untuk seluruh batch**, bukan di dalam jalur paralel: lowongan yang sama dari dua portal di batch yang sama dicek bersamaan sehingga keduanya akan lolos jika dedup per item. Embedding satu batch juga cukup satu panggilan API.
 - `normalize` dan `assess` memakai `Send` LangGraph (map); hasilnya digabung lewat reducer list (reduce). Paralelisme LLM dibatasi `LLM_MAX_CONCURRENCY`.
-- Output run hanya `ranked` (top 10, hati-hati, needs_review, hitungan) — embedding & teks mentah tidak ikut.
+- Output run hanya `ranked` (top 10, cek dulu, needs_review, hitungan) — embedding & teks mentah tidak ikut.
 - `ranker` deterministik: urutkan berdasarkan `fit_score`, beri bonus deadline dekat, batasi maks 2 lowongan per perusahaan di top 10.
 
 ### State
@@ -123,7 +123,7 @@ Membaca feedback 7 hari terakhir (lowongan apa yang dilamar, disimpan, dilewati)
 | WF | Trigger | Langkah utama |
 |---|---|---|
 | WF1 Collector | Cron 06:00 | Gmail (label "job-alert") → POST /emails/split (satu email → banyak lowongan) → RSS read → buang URL lama → POST /runs `screen_jobs` |
-| WF2 Digest | Webhook callback | Ambil top 10 + bagian "hati-hati" → format pesan → Telegram dengan inline button |
+| WF2 Digest | Webhook callback | Ambil top 10 + bagian "cek dulu" → format pesan → Telegram dengan inline button |
 | WF3 Telegram masuk | Webhook Telegram (satu bot = satu webhook) | Cek secret token & chat ID pengguna → Switch ke 6 cabang: **tombol Lamar/Simpan/Lewati** (POST /feedback; "Lamar" → POST /runs `application_kit` async; "Lewati" → tanya alasan) · **alasan Lewati** (POST /feedback/reason) · **link / teks tempelan** (= WF5) · **chat** (= WF6) · **konfirmasi Ya/Batal chat** (resume) · **persetujuan bobot** (resume) |
 | WF3b Kit selesai | Webhook callback `kit-done` | Verifikasi HMAC → kirim saran CV + cover letter ke Telegram |
 | WF4 Tracker | Cron harian 19:00 | GET /reminders → pengingat deadline H-3/H-1 & tanya kabar lamaran 14 hari; update status lewat chat |
@@ -169,7 +169,7 @@ flowchart TD
 - Pengguna memutuskan semua lamaran; sistem tidak pernah melamar otomatis.
 - Perubahan `preference_weights` harus disetujui pengguna.
 - Chat Assistant tidak pernah mengubah data (profil, status lamaran) tanpa klik "Ya" dari pengguna.
-- Lowongan berisiko tinggi tidak disembunyikan, tetapi ditaruh di bagian "hati-hati" beserta alasannya, supaya pengguna tetap memegang keputusan.
+- Lowongan berisiko tinggi tidak disembunyikan, tetapi ditaruh di bagian "cek dulu" beserta alasannya, supaya pengguna tetap memegang keputusan.
 
 ## 10. Error handling khusus
 - Email alert dengan format berubah → normalizer gagal → item ditandai `needs_review`, tidak menghentikan batch.

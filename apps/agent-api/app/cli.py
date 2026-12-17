@@ -31,9 +31,11 @@ def format_digest(ranked: dict) -> str:
         lines += [f"{n}. {job['title']} — {job['company']} ({job['score']}/100)",
                   f"   📍 {job['location']} · {job['work_mode']} · ⏰ deadline {job['deadline'] or 'tidak disebut'}",
                   f"   💡 {job['reason']}"]
+        if job["risk"] == "medium":
+            lines.append(f"   🔍 {job['risk_explanation']}")
     if ranked["caution"]:
-        lines.append("\n⚠️ Hati-hati")
-        lines += [f"- {job['title']} — {job['company']}: {job['risk_explanation']}" for job in ranked["caution"]]
+        lines.append("\n🔍 Cek dulu sebelum melamar")
+        lines += [f"- {job['title'] or 'posisi tidak disebut'} — {job['company'] or 'perusahaan tidak disebut'}: {job['risk_explanation']}" for job in ranked["caution"]]
     counts = ranked["counts"]
     lines.append(f"\n{counts['total']} lowongan · {counts['duplicates']} duplikat · "
                  f"{len(ranked['needs_review'])} perlu dicek manual")

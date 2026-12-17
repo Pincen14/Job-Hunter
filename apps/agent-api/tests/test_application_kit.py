@@ -4,12 +4,15 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app import repo
-from app.agents.schemas import (ClaimCheck, CoverLetter, CvBullet, CvSuggestion, GapAnalysis, MetRequirement,
-                                UnsupportedClaim)
+from app.agents import claim_checker
+from app.agents.schemas import (ClaimReview, CoverLetter, CvBullet, CvSuggestion, GapAnalysis, MetRequirement,
+                                ReviewedClaim)
 from app.graphs import application_kit
 
 PROFILE = {"skills": ["SQL", "Python"], "experiences": ["Magang analis data 6 bulan di PT Contoh"]}
-FALSE_CLAIM = UnsupportedClaim(claim="memimpin tim data", why="profil hanya menyebut magang")
+TRUE_CLAIM = ReviewedClaim(claim="menguasai SQL", evidence="SQL", supported=True)
+FALSE_CLAIM = ReviewedClaim(claim="memimpin tim data", supported=False, why="profil hanya menyebut magang")
+PASSED = ClaimReview(claims=[TRUE_CLAIM])
 JOB = {"title": "Data Analyst", "company": "PT Sinar Data", "must_have": ["SQL"]}
 
 
@@ -34,7 +37,7 @@ def _run(job_id="job-1"):
 
 
 def test_kit_lolos_claim_check_tanpa_revisi(fake_llm, saved):
-    fake_llm.on(ClaimCheck, lambda p: ClaimCheck(passed=True))
+    fake_llm.on(ClaimReview, lambda p: PASSED)
 
     result = _run()
 
@@ -45,9 +48,8 @@ def test_kit_lolos_claim_check_tanpa_revisi(fake_llm, saved):
 
 
 def test_claim_gagal_direvisi_dengan_catatan_lalu_lolos(fake_llm, saved):
-    answers = iter([ClaimCheck(passed=True, unsupported_claims=[FALSE_CLAIM],
-                               fix_instructions="Hapus klaim memimpin tim"), ClaimCheck(passed=True)])
-    fake_llm.on(ClaimCheck, lambda p: next(answers))
+    answers = iter([ClaimReview(claims=[TRUE_CLAIM, FALSE_CLAIM], fix_instructions="Hapus klaim memimpin tim"), PASSED])
+    fake_llm.on(ClaimReview, lambda p: next(answers))
 
     result = _run()
 
@@ -60,7 +62,7 @@ def test_claim_gagal_direvisi_dengan_catatan_lalu_lolos(fake_llm, saved):
 
 
 def test_claim_tetap_gagal_setelah_dua_revisi_ditandai_needs_review(fake_llm, saved):
-    fake_llm.on(ClaimCheck, lambda p: ClaimCheck(passed=False, unsupported_claims=[FALSE_CLAIM]))
+    fake_llm.on(ClaimReview, lambda p: ClaimReview(claims=[FALSE_CLAIM]))
 
     result = _run()
 
@@ -77,3 +79,18 @@ def test_output_llm_tidak_valid_berhenti_dan_needs_review(fake_llm, saved):
     assert result["needs_review"] is True
     assert result["failed_step"] == "gap_analysis"
     assert "cover_letter" not in result
+
+
+def test_klaim_tanpa_kutipan_tidak_lolos_walau_llm_bilang_didukung():
+    review = ClaimReview(claims=[TRUE_CLAIM, ReviewedClaim(claim="ikut kursus online", evidence=" ", supported=True)])
+
+    result = claim_checker.verdict(review)
+
+    assert result.passed is False
+    assert [c.claim for c in result.unsupported_claims] == ["ikut kursus online"]
+
+
+def test_audit_tanpa_satu_pun_klaim_dianggap_gagal(fake_llm, saved):
+    fake_llm.on(ClaimReview, lambda p: ClaimReview(claims=[]))  # dokumen lamaran pasti memuat klaim
+
+    assert _run()["failed_step"] == "claim_checker"

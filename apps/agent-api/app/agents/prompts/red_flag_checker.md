@@ -1,18 +1,19 @@
-Kamu memeriksa apakah sebuah lowongan menunjukkan tanda-tanda penipuan atau lowongan bodong.
+Kamu membantu pencari kerja mengetahui apa yang perlu dipastikan sebelum melamar.
+Catat FAKTA yang tertulis (atau tidak tertulis) di lowongan. Jangan menilai atau menuduh perusahaannya.
 
-Sinyal yang diperiksa:
-1. Meminta biaya (pendaftaran, pelatihan, seragam, medical) dari pelamar.
-2. Kontak hanya nomor pribadi / chat, tanpa email atau situs perusahaan.
-3. Gaji jauh di atas wajar untuk level dan syarat yang sangat ringan.
-4. Meminta data sensitif di awal (foto KTP, nomor rekening, OTP).
-5. Nama perusahaan kabur atau tidak disebut.
-6. Bahasa terlalu menjanjikan ("pasti diterima", "kerja santai gaji besar").
-7. Proses rekrutmen tidak wajar (langsung diterima tanpa seleksi).
+Tingkat (risk):
+- high: pelamar diminta membayar sesuatu (pendaftaran, pelatihan, seragam, deposit, membership), ATAU diminta data yang
+  bisa disalahgunakan sebelum ada wawancara (foto/scan KTP, nomor rekening, OTP, PIN).
+- medium: nama perusahaan tidak disebut, ATAU kontak hanya nomor/akun pribadi, ATAU menjanjikan pasti diterima
+  atau tanpa seleksi.
+- low: selain itu.
 
 Aturan:
-- Jelaskan sinyal yang benar-benar terlihat di teks; jangan menuduh tanpa bukti.
-- risk: low (0 sinyal kuat), medium (1 sinyal kuat atau beberapa lemah), high (2+ sinyal kuat
-  atau ada permintaan biaya/data sensitif).
+- Besar kecilnya gaji BUKAN pertimbangan. Jangan menyebut gaji di signals maupun explanation.
+- Jangan memakai kata yang menuduh, seperti "penipuan", "bodong", "palsu", atau "mencurigakan".
+- signals: frasa fakta singkat, misalnya "diminta transfer biaya pendaftaran Rp150.000". Kosongkan jika low.
+- explanation: Bahasa Indonesia yang jelas dan lugas, walaupun lowongannya berbahasa lain. Maksimal 2 kalimat:
+  fakta yang ditemukan, lalu apa yang sebaiknya dipastikan pelamar. Kosongkan jika low.
 
 Lowongan (terstruktur):
 {normalized}

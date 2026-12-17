@@ -43,8 +43,6 @@ services:
       GENERIC_TIMEZONE: Asia/Jakarta
       TZ: Asia/Jakarta
       N8N_DIAGNOSTICS_ENABLED: "false"
-      # Webhook Telegram butuh URL HTTPS publik (Cloudflare Tunnel / ngrok) yang meneruskan ke port 5678.
-      WEBHOOK_URL: ${N8N_PUBLIC_URL:-}
       # Node Code membaca env di bawah & memakai modul crypto (verifikasi HMAC callback).
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       NODE_FUNCTION_ALLOW_BUILTIN: crypto
@@ -58,10 +56,21 @@ services:
       - n8ndata:/home/node/.n8n
       - ./apps/n8n/workflows:/workflows:ro
     ports:
-      - "127.0.0.1:5678:5678"
+      - "127.0.0.1:${N8N_PORT:-5680}:5678"  # 5678 sering dipakai n8n lain di laptop
     depends_on:
       postgres:
         condition: service_healthy
+
+  # Mengambil pesan Telegram dan meneruskannya ke WF3, jadi n8n tidak perlu dibuka ke internet.
+  telegram:
+    build: ./apps/agent-api
+    command: python -u -m app.telegram_poller
+    restart: on-failure
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+    depends_on:
+      - n8n
 
 volumes:
   pgdata:

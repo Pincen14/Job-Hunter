@@ -2,6 +2,8 @@
 from collections import Counter
 from datetime import date
 
+from app.agents.deduplicator import company_key
+
 TOP_N = 10
 MAX_PER_COMPANY = 2
 DEADLINE_BONUS = ((3, 5), (7, 3))  # (≤ hari lagi, bonus poin)
@@ -43,7 +45,7 @@ def rank(items: list[dict], today: date) -> dict:
 
     top, per_company = [], Counter()
     for item in scored:
-        company = (item["normalized"].get("company") or "").strip().lower()
+        company = company_key(item["normalized"].get("company"))
         if company and per_company[company] >= MAX_PER_COMPANY:
             continue
         per_company[company] += 1

@@ -20,7 +20,8 @@ PROVIDER_RETRIES = 6  # 429 / 5xx ditangani klien OpenAI dengan backoff
 
 CONFIG_ERRORS = (openai.AuthenticationError, openai.PermissionDeniedError, openai.NotFoundError)
 
-Role = Literal["fast", "strong"]
+# light = model fast dengan porsi berpikir dikurangi (Red Flag). Normalizer tidak memakainya: terbukti 9/30 gagal format.
+Role = Literal["light", "fast", "strong"]
 T = TypeVar("T", bound=BaseModel)
 
 
@@ -31,12 +32,13 @@ def _semaphore() -> asyncio.Semaphore:
 
 @cache
 def chat_model(role: Role) -> ChatOpenAI:
-    model = settings.llm_fast if role == "fast" else settings.llm_strong
+    model = settings.llm_strong if role == "strong" else settings.llm_fast
     if not (model and settings.llm_base_url):
         raise RuntimeError("LLM belum dikonfigurasi: isi LLM_BASE_URL, LLM_API_KEY, LLM_FAST, LLM_STRONG di .env")
     return ChatOpenAI(
         model=model, base_url=settings.llm_base_url, api_key=settings.llm_api_key,
         temperature=0, max_retries=PROVIDER_RETRIES,
+        reasoning_effort=(settings.llm_light_effort or None) if role == "light" else None,
     )
 
 

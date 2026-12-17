@@ -1,5 +1,6 @@
 """Query database yang dipakai graph & tool chat. Semua lewat db.pool (diisi saat startup)."""
 import hashlib
+import re
 from typing import Any
 
 from psycopg.types.json import Jsonb
@@ -65,6 +66,14 @@ async def save_weights(weights: dict) -> int:
 MANUAL_SOURCE = "telegram"  # dikirim pengguna sendiri lewat bot (WF5)
 
 # --- screen_jobs -------------------------------------------------------------
+
+async def recent_jobs(window_days: int) -> list[dict]:
+    """Lowongan unik N hari terakhir untuk dedup berdasarkan nama."""
+    rows = await _fetchall(
+        "SELECT id, normalized FROM jobs WHERE normalized IS NOT NULL AND duplicate_of IS NULL "
+        "AND created_at > now() - make_interval(days => %s)", (window_days,))
+    return [{"id": str(r["id"]), "normalized": r["normalized"]} for r in rows]
+
 
 async def nearest_job(vector: list[float], window_days: int) -> tuple[str, float] | None:
     """Lowongan unik terdekat dalam N hari terakhir: (job_id, kemiripan cosine)."""
@@ -194,6 +203,8 @@ SEARCH_LIMIT_MAX = 20
 
 async def search_jobs(query: str, vector: list[float] | None, filters: dict, limit: int) -> list[dict]:
     """Pencarian hybrid: kemiripan makna (pgvector) + kata kunci (full-text), digabung dengan Reciprocal Rank Fusion."""
+    # Cukup salah satu kata cocok; ts_rank menaikkan yang paling banyak cocok. Semua kata wajib = "data analyst fintech" kosong.
+    query = " OR ".join(w for w in re.findall(r"\w+", query) if w.lower() != "or")
     where = ["j.duplicate_of IS NULL"]
     params: list[Any] = []
     if filters.get("work_mode"):

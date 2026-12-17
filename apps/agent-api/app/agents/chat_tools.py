@@ -43,8 +43,8 @@ async def cari_lowongan(query: str = "", work_mode: Literal["remote", "hybrid", 
     if query:
         try:
             vector = (await llm.embed([query]))[0]
-        except Exception:  # embedding gagal → tetap cari dengan kata kunci
-            log.exception("embedding query chat gagal")
+        except Exception as exc:  # embedding gagal → tetap cari dengan kata kunci
+            log.warning("embedding query chat tidak tersedia: %s", exc)
     filters = {"work_mode": work_mode, "level": level, "min_score": min_score,
                "deadline_within_days": deadline_within_days}
     rows = await repo.search_jobs(query, vector, filters, limit)

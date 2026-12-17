@@ -80,11 +80,10 @@ async def write_cover_letter(state: KitState) -> dict:
 
 async def check_claims(state: KitState) -> dict:
     document = claim_checker.document_text(state["cover_letter"], state.get("cv"))
-    result = await claim_checker.check(state["profile"], document)
+    result = await claim_checker.check(state["profile"], state["normalized"], document)
     if result is None:
         return _failed("claim_checker")
-    # Jangan percaya flag "pass" dari LLM: lolos hanya jika memang tidak ada klaim yang tidak didukung.
-    return {"claim_check": {**result.model_dump(by_alias=True), "pass": not result.unsupported_claims}}
+    return {"claim_check": result.model_dump(by_alias=True)}
 
 
 def after_claims(state: KitState) -> str:

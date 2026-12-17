@@ -1,6 +1,6 @@
 # Job Hunter
 
-Multi-agent system yang mengumpulkan lowongan kerja/magang setiap hari, menyaring lowongan bodong,
+Multi-agent system yang mengumpulkan lowongan kerja/magang setiap hari, menandai hal yang perlu dicek sebelum melamar,
 menilai kecocokan dengan profilmu (lengkap dengan alasan), menyiapkan saran CV & cover letter tanpa
 mengarang pengalaman, dan bisa diajak konsultasi karier lewat Telegram (RAG).
 
@@ -23,7 +23,7 @@ docker compose up -d --build
 | Layanan | Alamat |
 |---|---|
 | Agent API | http://localhost:8100 (port host bisa diubah lewat `AGENT_API_PORT`) |
-| n8n | http://localhost:5678 |
+| n8n | http://127.0.0.1:5680 |
 | Postgres | localhost:5432 |
 
 ### Agent (butuh LLM di `.env`: `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_FAST`, `LLM_STRONG`, `EMBEDDING_MODEL`)
@@ -33,7 +33,7 @@ docker compose exec agent-api python -m app.cli load-profile /data/profile.examp
 docker compose exec agent-api python -m app.cli screen /data/samples/jobs.jsonl
 ```
 
-`screen` mencetak pratinjau digest: top 10 + bagian "hati-hati" + jumlah duplikat. Semua graph juga bisa dipanggil lewat API:
+`screen` mencetak pratinjau digest: top 10 + bagian "cek dulu" + jumlah duplikat. Semua graph juga bisa dipanggil lewat API:
 
 | Graph | Input `POST /runs` | Catatan |
 |---|---|---|
@@ -69,10 +69,10 @@ MSYS_NO_PATHCONV=1 docker compose exec n8n n8n import:workflow --separate --inpu
 ```
 
 Lalu, sekali saja:
-1. Buka http://localhost:5678, buat akun owner.
+1. Buka http://127.0.0.1:5680, buat akun owner.
 2. **Telegram:** buat bot di @BotFather → isi `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET` di `.env`.
-3. **Tunnel HTTPS** (Cloudflare Tunnel / ngrok) ke port 5678 → isi `N8N_PUBLIC_URL`, `docker compose up -d n8n`, lalu daftarkan webhook:
-   `https://api.telegram.org/bot<TOKEN>/setWebhook?url=<N8N_PUBLIC_URL>/webhook/telegram&secret_token=<TELEGRAM_WEBHOOK_SECRET>`
+3. `docker compose up -d`. Service `telegram` mengambil pesan bot dan meneruskannya ke WF3 (long polling), jadi tidak perlu
+   tunnel, domain, atau setWebhook.
 4. **Gmail:** buat kredensial Google OAuth di n8n, pasang di node "Gmail: job alert" (WF1), beri label `job-alert` pada email alert.
 5. Aktifkan workflow di n8n.
 

@@ -182,7 +182,7 @@ const messages = [{ json: { text: `🗞️ Digest lowongan hari ini: ${top.lengt
 top.forEach((job, n) => messages.push({ json: {
   text: `${n + 1}. ${job.title} — ${job.company} (${job.score}/100)\n`
     + `📍 ${job.location || '-'} · ${job.work_mode} · ⏰ deadline ${job.deadline || 'tidak disebut'}\n`
-    + `💡 ${job.reason}` + (job.url?.startsWith('http') ? `\n🔗 ${job.url}` : ''),
+    + `💡 ${job.reason}` + (job.risk === 'medium' ? `\n🔍 ${job.risk_explanation}` : '') + (job.url?.startsWith('http') ? `\n🔗 ${job.url}` : ''),
   reply_markup: { inline_keyboard: [[
     { text: '📝 Lamar', callback_data: `a:${job.job_id}` },
     { text: '⭐ Simpan', callback_data: `s:${job.job_id}` },
@@ -191,8 +191,8 @@ top.forEach((job, n) => messages.push({ json: {
 }}));
 const clip = (text, max = 3900) => (text.length > max ? text.slice(0, max) + '…' : text);  // batas Telegram 4096
 if (caution.length) {
-  messages.push({ json: { text: clip('⚠️ Hati-hati\n' + caution.map(j =>
-    `• ${j.title || '?'} — ${j.company || '?'}: ${j.risk_explanation}`).join('\n')) } });
+  messages.push({ json: { text: clip('🔍 Cek dulu sebelum melamar\n' + caution.map(j =>
+    `• ${j.title || 'posisi tidak disebut'} — ${j.company || 'perusahaan tidak disebut'}: ${j.risk_explanation}`).join('\n')) } });
 }
 if (needs_review.length) {
   const links = needs_review.map(j => j.url).filter(u => u?.startsWith('http'));
@@ -305,8 +305,9 @@ if (run.status !== 'completed') {
 const { top, caution, counts } = run.output.ranked;
 const job = top[0];
 let text;
-if (job) text = `${job.title} — ${job.company}: ${job.score}/100\n💡 ${job.reason}`;
-else if (caution[0]) text = `⚠️ Hati-hati: ${caution[0].risk_explanation}`;
+if (job) text = `${job.title} — ${job.company}: ${job.score}/100\n💡 ${job.reason}`
+  + (job.risk === 'medium' ? `\n🔍 ${job.risk_explanation}` : '');
+else if (caution[0]) text = `🔍 Cek dulu sebelum melamar: ${caution[0].risk_explanation}`;
 else if (counts.duplicates) text = 'Lowongan ini sudah pernah masuk sebelumnya (duplikat).';
 else text = 'Teks lowongan kurang jelas untuk dinilai otomatis.';
 const buttons = job ? { inline_keyboard: [[

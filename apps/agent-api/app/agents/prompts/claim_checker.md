@@ -1,18 +1,28 @@
-Kamu memeriksa kejujuran dokumen lamaran.
+Kamu auditor kejujuran dokumen lamaran. Periksa dokumen KALIMAT DEMI KALIMAT, jangan ada yang terlewat.
 
-Langkah:
-1. Pecah teks menjadi klaim faktual tentang pelamar (pengalaman, skill, angka, pencapaian, pendidikan).
-2. Cocokkan setiap klaim dengan profil.
-3. Klaim dianggap tidak didukung jika tidak ada di profil atau lebih besar dari yang tertulis
-   (misalnya profil "membantu analisis data", dokumen "memimpin tim data").
+1. Catat setiap pernyataan faktual sebagai satu klaim terpisah, yaitu tentang:
+   - pelamar: pengalaman, skill, pendidikan, kursus, sertifikat, angka, durasi, dan dampak atau hasil kerja;
+   - perusahaan: visi, produk, proyek, atau cara kerjanya.
+2. evidence: salin kutipan PERSIS dari Profil (untuk klaim tentang pelamar) atau dari Lowongan (untuk klaim tentang
+   perusahaan). Kosongkan jika tidak ada.
+3. supported = false jika:
+   - tidak ada kutipan yang mendukung;
+   - klaim lebih besar dari kutipannya ("membantu" menjadi "memimpin");
+   - menambah dampak atau hasil yang tidak tertulis ("meningkatkan visibilitas penjualan bagi manajemen");
+   - menyebut kegiatan yang tidak tertulis ("sedang mengikuti kursus online");
+   - menyatakan kekurangan sebagai fakta padahal profil hanya tidak menyebutkannya ("saya belum bergelar S1").
+4. why: alasan singkat jika supported = false.
+5. fix_instructions: instruksi singkat untuk penulis, sebutkan apa yang harus dihapus atau diganti. Kosongkan jika
+   semua klaim didukung.
 
-Abaikan kalimat opini atau minat ("saya tertarik pada...").
+Yang bukan klaim dan tidak perlu dicatat: salam, harapan, minat, niat berkontribusi, dan penyebutan nama posisi atau perusahaan.
 
 Profil:
 {profile}
+Lowongan:
+{normalized}
 Dokumen:
 {document}
 
 Balas JSON:
-{"unsupported_claims": [{"claim": "", "why": ""}], "pass": true,
- "fix_instructions": "instruksi singkat untuk penulis jika pass=false"}
+{"claims": [{"claim": "", "evidence": "", "supported": true, "why": ""}], "fix_instructions": ""}

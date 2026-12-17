@@ -45,6 +45,7 @@ def test_simpan_screening_dedup_url_dan_cari_tetangga_terdekat():
         ids_again = await repo.save_screening(None, [again])
 
         nearest = await repo.nearest_job([1.0, 0.0, 0.0], 30)
+        assert [r["id"] for r in await repo.recent_jobs(30)] == [ids[first["job_id"]]]  # tanpa duplikat
         unknown = await repo.unknown_urls(["https://x.example/1", "https://x.example/baru"])
         return ids, ids_again, nearest, unknown, first, again
 
@@ -71,6 +72,8 @@ def test_pencarian_hybrid_feedback_pengingat_dan_status_lamaran():
         only_filter = await repo.search_jobs("", None, {"level": "junior"}, 5)
         assert [str(r["id"]) for r in hybrid] == [str(r["id"]) for r in only_filter] == [job_id]
         assert await repo.search_jobs("astronaut", None, {}, 5) == []  # tidak cocok → kosong
+        assert len(await repo.search_jobs("data analyst fintech", None, {}, 5)) == 1  # cukup sebagian kata cocok
+        assert await repo.search_jobs("'); -- & | ! ()", None, {}, 5) is not None  # tanda baca tidak merusak query
 
         assert await repo.insert_feedback(job_id, "save", None)
         assert not await repo.insert_feedback(str(uuid.uuid4()), "save", None)

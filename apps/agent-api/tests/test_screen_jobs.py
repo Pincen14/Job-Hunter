@@ -6,7 +6,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app import repo
 from app.agents import deduplicator, fit_scorer, ranker, red_flag_checker
-from app.agents.schemas import FitBreakdown, FitScore, NormalizedJob, RedFlag
+from app.agents.schemas import FitBreakdown, FitJudgment, FitScore, NormalizedJob, RedFlag, SkillCheck
 from app.graphs import screen_jobs
 
 TODAY = date(2026, 12, 8)
@@ -25,31 +25,97 @@ def fit(score, breakdown=(20, 15, 20, 8, 5)):
 
 # --- agent per agent ---------------------------------------------------------
 
-def test_red_flag_aturan_menaikkan_risiko_walau_llm_bilang_aman():
-    llm_result = RedFlag(risk="low", signals=[], explanation="Tampak wajar.")
+def test_red_flag_aturan_menangkap_permintaan_uang_dan_data_yang_dilewatkan_llm():
+    llm_result = RedFlag(risk="low", signals=[], explanation="")
 
     result = red_flag_checker.apply_rules(llm_result, "Wajib transfer biaya pendaftaran Rp150.000 dan kirim foto KTP.")
 
     assert result.risk == "high"
-    assert "meminta biaya dari pelamar" in result.signals
-    assert "meminta data sensitif di awal" in result.signals
+    assert result.signals == ["ada permintaan biaya ke pelamar", "ada permintaan data sensitif di awal"]
+    assert "Pastikan dulu" in result.explanation
 
 
 def test_red_flag_teks_normal_tidak_diubah_aturan():
     llm_result = RedFlag(risk="low", signals=[], explanation="")
 
-    assert red_flag_checker.apply_rules(llm_result, "Kirim CV ke hr@contoh.co.id") == llm_result
+    assert red_flag_checker.apply_rules(llm_result, "Gaji Rp15.000.000. Kirim CV ke hr@contoh.co.id") == llm_result
 
 
-def test_fit_score_tidak_boleh_melebihi_jumlah_breakdown():
-    assert fit_scorer.consistent(fit(95, (20, 10, 10, 5, 5))).score == 50
-    assert fit_scorer.consistent(fit(18, (30, 15, 20, 8, 5))).score == 18  # dealbreaker dipertahankan
+def judge(skills=(("terpenuhi", "SQL"),), **changes):
+    checks = [SkillCheck(skill=f"s{i}", status=status, evidence=evidence) for i, (status, evidence) in enumerate(skills)]
+    return FitJudgment(**{"skills": checks, "interest": "inti", "location": "sesuai", "reasons": ["cocok"],
+                          "confidence": 0.8, **changes})
 
 
-def test_dedup_dalam_batch_menunjuk_item_unik_pertama():
-    vectors = [[1, 0], [0.99, 0.05], [0, 1], [1, 0.01]]
+PROFILE = {"skills": ["SQL"], "expectations": {"level": ["intern", "junior"]}, "location": {"work_modes": ["remote", "hybrid"]}}
 
-    assert deduplicator.batch_duplicates(vectors, 0.95) == [None, 0, None, 0]
+
+def test_rubrik_lowongan_ideal_dan_dealbreaker():
+    job = {"level": "junior", "work_mode": "hybrid"}
+
+    assert fit_scorer.compute(judge(), PROFILE, {}, job).score == 35 + 20 + 25 + 10 + 5
+    assert fit_scorer.compute(judge(dealbreaker="sales"), PROFILE, {}, job).score == 20
+    assert fit_scorer.compute(judge(interest="jauh"), PROFILE, {}, job).score == 50
+    assert fit_scorer.compute(judge(interest="tidak"), PROFILE, {}, job).score == 30
+
+
+@pytest.mark.parametrize("skills, points", [
+    ([("terpenuhi", "SQL"), ("belum", "")], 18),
+    ([("terpenuhi", "SQL"), ("sebagian", "Excel")], 26),
+    ([("terpenuhi", "")], 0),  # mengaku terpenuhi tanpa bukti dari profil
+    ([("terpenuhi", "SQL"), ("abaikan", "")], 35),
+    ([("abaikan", "")], 15),
+    ([], 15),
+])
+def test_rubrik_skill(skills, points):
+    assert fit_scorer.skill_points(judge(skills)) == points
+
+
+@pytest.mark.parametrize("level, points", [("intern", 20), ("junior", 20), ("mid", 10), ("senior", 0), ("unknown", 10)])
+def test_rubrik_level(level, points):
+    assert fit_scorer.level_points(level, PROFILE) == points
+
+
+def test_rubrik_lokasi_dan_preferensi():
+    assert fit_scorer.location_points(judge(location="tidak"), "remote", PROFILE) == 10
+    assert fit_scorer.location_points(judge(location="tidak"), "onsite", PROFILE) == 0
+    weights = {"sales": -1.0, "fintech": 0.6}
+    assert fit_scorer.learned_points(judge(matched_preferences=["sales"]), weights) == 0
+    assert fit_scorer.learned_points(judge(matched_preferences=["fintech"]), weights) == 8
+    assert fit_scorer.learned_points(judge(matched_preferences=["karangan"]), weights) == 5
+
+
+def job(title, company, location="Jakarta", mode="hybrid"):
+    return {"title": title, "company": company, "location": location, "work_mode": mode}
+
+
+@pytest.mark.parametrize("a, b, same", [
+    (job("Junior Data Analyst", "PT Sinar Data"), job("Data Analyst (Junior)", "Sinar Data", "Jakarta Selatan"), True),
+    (job("Analis Data Junior", "Kas Kecil (startup fintech)"), job("Junior Data Analyst", "Kas Kecil"), True),
+    (job("Data Scientist Junior", "PT. Tirta Fintech", None, "remote"), job("Junior Data Scientist", "Tirta Fintech", "Indonesia", "remote"), True),
+    (job("Data Analyst", "PT A", "Jakarta"), job("Data Analyst", "PT A", "Surabaya"), False),
+    (job("Data Analyst", "PT A"), job("Senior Data Analyst", "PT A"), False),
+    (job("Data Analyst", "PT A"), job("Data Analyst", "PT B"), False),
+    (job("Data Analyst", None), job("Data Analyst", None), False),  # perusahaan tidak disebut: jangan disamakan
+])
+def test_dedup_berdasarkan_nama(a, b, same):
+    assert deduplicator.same_job(a, b) is same
+
+
+def test_dedup_berdasarkan_makna():
+    a = {"normalized": job("Data Analyst", "PT A"), "embedding": [1.0, 0.0]}
+    b = {"normalized": job("Reporting Specialist", "PT A"), "embedding": [0.99, 0.05]}
+
+    assert deduplicator.is_duplicate(a, b, 0.95)
+    assert not deduplicator.is_duplicate(a, {**b, "embedding": None}, 0.95)
+
+
+def test_batas_per_perusahaan_mengabaikan_pt():
+    names = ["PT Tirta", "Tirta", "PT. Tirta"]
+    items = [{"job_id": n, "normalized": normalized(f"Posisi {i}", n).model_dump(), "fit": fit(80).model_dump()}
+             for i, n in enumerate(names)]
+
+    assert len(ranker.rank(items, TODAY)["top"]) == 2
 
 
 def test_ranker_urut_skor_bonus_deadline_dan_maks_dua_per_perusahaan():
@@ -90,7 +156,7 @@ def graph(fake_llm, monkeypatch):
     }
     fake_llm.on(NormalizedJob, lambda prompt: next((v for k, v in by_raw.items() if k in prompt), None))
     fake_llm.on(RedFlag, lambda prompt: RedFlag(risk="low", signals=[], explanation=""))
-    fake_llm.on(FitScore, lambda prompt: fit(68))  # = jumlah breakdown default
+    fake_llm.on(FitJudgment, lambda prompt: judge())
     fake_llm.vectors = {"Data Analyst": [1.0, 0.0, 0.0], "Admin Online": [0.0, 1.0, 0.0]}
 
     saved = {}
@@ -102,6 +168,10 @@ def graph(fake_llm, monkeypatch):
     async def nearest_job(vector, days):
         return None
 
+    async def recent_jobs(days):
+        return []
+
+    monkeypatch.setattr(repo, "recent_jobs", recent_jobs)
     monkeypatch.setattr(repo, "save_screening", save_screening)
     monkeypatch.setattr(repo, "nearest_job", nearest_job)
     return screen_jobs.build(InMemorySaver()), saved
@@ -116,7 +186,7 @@ def test_screen_jobs_ranking_duplikat_hati_hati_dan_needs_review(graph):
 
     ranked = result["ranked"]
     assert [t["title"] for t in ranked["top"]] == ["Data Analyst"]
-    assert ranked["top"][0]["score"] == 68
+    assert ranked["top"][0]["score"] == 35 + 10 + 25 + 10 + 5  # profil tes tanpa preferensi level → 10
     assert [c["title"] for c in ranked["caution"]] == ["Admin Online"]  # aturan red flag → high
     assert len(ranked["needs_review"]) == 1
     assert ranked["counts"] == {"total": 4, "duplicates": 1, "scored": 1}
@@ -171,3 +241,45 @@ def test_kiriman_manual_tetap_dinilai_walau_mirip_lowongan_lama(graph, monkeypat
 
     assert len(top("telegram")) == 1
     assert top("email-alert") == []
+
+
+def test_tanpa_embedding_duplikat_tetap_tertangkap_di_batch_dan_database(graph, monkeypatch):
+    compiled, _ = graph
+
+    async def broken(texts):
+        raise RuntimeError("EMBEDDING_MODEL belum dikonfigurasi")
+
+    async def recent_jobs(days):
+        return [{"id": "lama", "normalized": normalized("Data Analyst", "Sinar Data").model_dump()}]
+
+    monkeypatch.setattr("app.agents.llm.embed", broken)
+    items = [{"source": "email", "url": k, "raw": RAW[k]} for k in ("data", "data_copy")]
+    state = {"items": items, "profile": {"skills": ["SQL"]}, "preference_weights": {}}
+
+    counts = asyncio.run(compiled.ainvoke(state, {"configurable": {"thread_id": "b1"}}))["ranked"]["counts"]
+    assert counts["duplicates"] == 1
+
+    monkeypatch.setattr(repo, "recent_jobs", recent_jobs)
+    counts = asyncio.run(compiled.ainvoke(state, {"configurable": {"thread_id": "b2"}}))["ranked"]["counts"]
+    assert counts["duplicates"] == 2
+
+
+def test_lowongan_tanpa_judul_masuk_needs_review(graph, fake_llm):
+    compiled, _ = graph
+    fake_llm.on(NormalizedJob, lambda prompt: normalized(None, None))
+    state = {"items": [{"source": "email", "url": "u", "raw": "Dibuka lowongan."}], "profile": {"skills": ["SQL"]},
+             "preference_weights": {}}
+
+    ranked = asyncio.run(compiled.ainvoke(state, {"configurable": {"thread_id": "n"}}))["ranked"]
+
+    assert len(ranked["needs_review"]) == 1 and ranked["top"] == []
+
+    state["items"] = [{"source": "email", "url": "v", "raw": "Kerja santai, kirim nomor rekening dan kode OTP."}]
+    ranked = asyncio.run(compiled.ainvoke(state, {"configurable": {"thread_id": "n2"}}))["ranked"]
+    assert len(ranked["caution"]) == 1  # permintaan data sensitif tetap dilaporkan walau posisinya tidak jelas
+
+
+def test_teks_unknown_dari_llm_dianggap_tidak_disebut():
+    job = normalized("unknown", "Tidak disebutkan")
+
+    assert (job.title, job.company) == (None, None)

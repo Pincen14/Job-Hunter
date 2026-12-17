@@ -1,7 +1,7 @@
 """Output terstruktur tiap agent LLM (docs/AGENTS.md, docs/PROMPTS.md). Pydantic menolak output yang tidak sesuai."""
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 def _drop_defaults(schema: dict) -> None:
@@ -21,6 +21,9 @@ class Salary(LLMOutput):
     currency: str | None = "IDR"
 
 
+NOT_STATED = {"", "unknown", "null", "none", "n/a", "-", "tidak disebut", "tidak disebutkan"}
+
+
 class NormalizedJob(LLMOutput):
     title: str | None
     company: str | None
@@ -34,11 +37,34 @@ class NormalizedJob(LLMOutput):
     apply_method: str | None = None
     confidence: float = Field(ge=0, le=1)
 
+    @field_validator("title", "company", "location", "deadline", "apply_method")
+    @classmethod
+    def _unknown_is_null(cls, value: str | None) -> str | None:
+        return None if (value or "").strip().lower() in NOT_STATED else value
+
 
 class RedFlag(LLMOutput):
     risk: Literal["low", "medium", "high"]
     signals: list[str] = []
     explanation: str = ""
+
+
+class SkillCheck(LLMOutput):
+    skill: str
+    status: Literal["terpenuhi", "sebagian", "belum", "abaikan"]
+    evidence: str = ""
+
+
+class FitJudgment(LLMOutput):
+    """Jawaban LLM; poinnya dihitung fit_scorer.compute."""
+    skills: list[SkillCheck] = []
+    interest: Literal["inti", "berkaitan", "jauh", "tidak"]
+    location: Literal["sesuai", "tidak", "tidak_disebut"]
+    matched_preferences: list[str] = []
+    dealbreaker: str | None = None
+    reasons: list[str] = Field(min_length=1, max_length=3)
+    missing_info: list[str] = []
+    confidence: float = Field(ge=0, le=1)
 
 
 class FitBreakdown(LLMOutput):
@@ -94,6 +120,19 @@ class CoverLetter(LLMOutput):
 class UnsupportedClaim(LLMOutput):
     claim: str
     why: str
+
+
+class ReviewedClaim(LLMOutput):
+    claim: str
+    evidence: str = ""
+    supported: bool
+    why: str = ""
+
+
+class ClaimReview(LLMOutput):
+    """Jawaban LLM; lolos/tidaknya ditentukan claim_checker.verdict."""
+    claims: list[ReviewedClaim] = []
+    fix_instructions: str = ""
 
 
 class ClaimCheck(LLMOutput):
