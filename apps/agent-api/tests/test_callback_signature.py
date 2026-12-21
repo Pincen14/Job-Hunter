@@ -55,3 +55,49 @@ def test_nilai_yang_ditolak_postgres_tidak_lolos_validasi(value):
 
 def test_nilai_normal_lolos_validasi():
     validate_storable({"message": "halo", "n": 1.5, "list": [None, True, "\\u0000 literal"]})
+
+
+def _callback_attempts(monkeypatch, responses: list) -> int:
+    """Kirim callback ke n8n palsu yang menjawab `responses` berurutan; kembalikan jumlah percobaan."""
+    import asyncio
+
+    import httpx
+
+    from app import runs
+
+    calls = []
+
+    def handler(request):
+        outcome = responses[min(len(calls), len(responses) - 1)]
+        calls.append(request)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return httpx.Response(outcome)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(runs.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(runs, "CALLBACK_RETRY_DELAYS", (0, 0, 0))
+    asyncio.run(runs.send_callback(PREFIX + "screen-done", {"run_id": "r1", "status": "completed"}))
+    return len(calls)
+
+
+def test_callback_diulang_saat_n8n_belum_siap_lalu_berhenti_setelah_berhasil(monkeypatch):
+    import httpx
+
+    refused = httpx.ConnectError("n8n restart")
+    assert _callback_attempts(monkeypatch, [refused, 404, 503, 200]) == 4
+
+
+def test_callback_menyerah_setelah_percobaan_habis(monkeypatch):
+    import httpx
+
+    assert _callback_attempts(monkeypatch, [httpx.ConnectError("mati")]) == 4  # 1 + 3 ulangan
+
+
+@pytest.mark.parametrize("outcome", [400, 401, "read-timeout"])
+def test_callback_tidak_diulang_jika_mengulang_bisa_dobel_atau_percuma(monkeypatch, outcome):
+    import httpx
+
+    # 4xx: ditolak (signature dll.); read timeout: n8n mungkin sudah memproses → ulang = digest dobel
+    response = httpx.ReadTimeout("lambat") if outcome == "read-timeout" else outcome
+    assert _callback_attempts(monkeypatch, [response, 200]) == 1

@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any, Literal
@@ -23,7 +24,10 @@ async def lifespan(app: FastAPI):
     await checkpointer.setup()
     app.state.pool = db.pool = pool
     app.state.graphs = {name: build(checkpointer) for name, build in GRAPHS.items()}
+    # Run yang terputus restart: tandai & kabari n8n di latar (retry callback bisa ±40 dtk, jangan tahan startup).
+    app.state.recovery = asyncio.create_task(runs.notify_failed(await runs.recover_after_restart(pool)))
     yield
+    app.state.recovery.cancel()  # callback pemulihan yang masih menunggu retry tidak menahan shutdown
     wait_for_all_tracers()  # kirim trace LangSmith yang masih antre
     await pool.close()
     db.pool = None

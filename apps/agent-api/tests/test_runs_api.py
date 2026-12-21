@@ -260,3 +260,34 @@ def test_endpoint_pendukung_n8n(client):
     assert [i["url"] for i in items] == ["https://id.jobstreet.com/job/101", "https://id.jobstreet.com/job/102"]
     missing = {"job_id": str(uuid.uuid4()), "reason": "gaji"}
     assert client.post("/feedback/reason", json=missing).status_code == 404
+
+
+def test_run_yang_terputus_restart_dipulihkan_saat_startup():
+    from psycopg.types.json import Jsonb
+
+    from app import runs
+
+    new_run, claimed_resume, done = (str(uuid.uuid4()) for _ in range(3))
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as conn:
+        conn.execute("INSERT INTO runs (id, graph, status, callback_url) VALUES (%s, 'screen_jobs', 'running', %s)",
+                     (new_run, "http://n8n:5678/webhook/screen-done"))
+        conn.execute("INSERT INTO runs (id, graph, status, interrupt, thread_id) VALUES (%s, 'chat', 'running', %s, 'tg-x')",
+                     (claimed_resume, Jsonb({"summary": "Ubah status?"})))
+        conn.execute("INSERT INTO runs (id, graph, status) VALUES (%s, 'echo', 'completed')", (done,))
+
+    async def recover():
+        from app import db
+
+        pool = db.make_pool(TEST_DATABASE_URL)
+        await pool.open()
+        try:
+            failed = await runs.recover_after_restart(pool)
+            return [r["id"] for r in failed], {i: (await runs.get(pool, i))["status"] for i in (new_run, claimed_resume, done)}
+        finally:
+            await pool.close()
+
+    failed_ids, statuses = asyncio.run(recover())
+
+    assert {new_run, claimed_resume} <= set(map(str, failed_ids))  # dikirimi callback supaya Telegram dapat kabar
+    # resume yang terputus juga gagal: aksinya mungkin sudah jalan, tombolnya tidak boleh hidup lagi (dobel)
+    assert statuses == {new_run: "failed", claimed_resume: "failed", done: "completed"}

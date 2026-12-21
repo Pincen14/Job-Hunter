@@ -18,6 +18,13 @@ from app.config import settings
 log = logging.getLogger(__name__)
 
 CALLBACK_TIMEOUT_SECONDS = 10
+CALLBACK_RETRY_DELAYS = (2, 10, 30)  # detik; n8n restart ±15–30 dtk sebelum webhook terdaftar lagi
+# n8n belum siap: webhook belum terdaftar (404), sibuk (429), atau error server.
+RETRYABLE_STATUS = {404, 408, 429, 500, 502, 503, 504}
+# Hanya kegagalan yang pasti belum terkirim. ReadTimeout/RemoteProtocolError TIDAK diulang: n8n mungkin sudah
+# menerima & memproses → digest dobel. Lebih baik satu kabar hilang (status tetap bisa dibaca di GET /runs).
+NOT_DELIVERED = (httpx.ConnectError, httpx.ConnectTimeout)
+INTERRUPTED_BY_RESTART = "terhenti: agent-api restart saat run berjalan"
 
 
 def _dumps(obj: Any) -> str:
@@ -238,10 +245,46 @@ async def _run_and_store(pool: AsyncConnectionPool, graph, config: dict, run_id:
 async def send_callback(url: str, run: dict) -> None:
     body = _dumps(run).encode()
     headers = {"Content-Type": "application/json", "X-Signature": sign(body, settings.callback_secret)}
-    try:
-        async with httpx.AsyncClient(timeout=CALLBACK_TIMEOUT_SECONDS) as client:
-            response = await client.post(url, content=body, headers=headers)
-            response.raise_for_status()
-    except (httpx.HTTPError, httpx.InvalidURL):
-        # ponytail: tanpa retry; n8n tetap bisa membaca status lewat GET /runs/{id}.
-        log.exception("callback run %s ke %s gagal", run["run_id"], url)
+    delays = (*CALLBACK_RETRY_DELAYS, None)
+    for attempt, delay in enumerate(delays, 1):
+        try:
+            async with httpx.AsyncClient(timeout=CALLBACK_TIMEOUT_SECONDS) as client:
+                response = await client.post(url, content=body, headers=headers)
+            if response.status_code not in RETRYABLE_STATUS:
+                if response.is_error:  # mis. 401 signature ditolak: mengulang tidak membantu
+                    log.error("callback run %s ke %s ditolak: HTTP %s", run["run_id"], url, response.status_code)
+                return
+            reason = f"HTTP {response.status_code}"
+        except NOT_DELIVERED as exc:
+            reason = _error_text(exc)
+        except (httpx.HTTPError, httpx.InvalidURL):
+            log.exception("callback run %s ke %s gagal", run["run_id"], url)
+            return
+        if delay is None:
+            log.error("callback run %s ke %s gagal setelah %d percobaan: %s", run["run_id"], url, attempt, reason)
+            return
+        log.warning("callback run %s gagal (%s), diulang dalam %s dtk", run["run_id"], reason, delay)
+        await asyncio.sleep(delay)
+
+
+async def recover_after_restart(pool: AsyncConnectionPool) -> list[dict]:
+    """Dipanggil saat startup: run 'running' pasti terputus oleh restart (eksekusi ada di proses API ini).
+
+    Semuanya 'failed', termasuk resume konfirmasi: aksinya mungkin sudah sempat jalan, jadi tombol yang sama tidak
+    boleh hidup lagi (bisa dobel). Pengguna cukup mengulang permintaannya. Mengembalikan run untuk dikirimi callback.
+    """
+    # ponytail: anggap satu instance API; jika di-scale, run milik instance lain ikut dianggap terputus.
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "UPDATE runs SET status = 'failed', error = %s, interrupt = NULL, updated_at = now() "
+            "WHERE status = 'running' RETURNING *",
+            (INTERRUPTED_BY_RESTART,),
+        )
+        rows = await cur.fetchall()
+    if rows:
+        log.warning("%d run terputus restart dipulihkan", len(rows))
+    return rows
+
+
+async def notify_failed(runs_: list[dict]) -> None:
+    await asyncio.gather(*(send_callback(r["callback_url"], to_public(r)) for r in runs_ if r["callback_url"]))

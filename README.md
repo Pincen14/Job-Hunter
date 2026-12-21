@@ -98,17 +98,21 @@ docker compose up -d --remove-orphans agent-api n8n   # kembali ke mode normal
 
 | Fase | Isi | Status |
 |---|---|---|
-| 1 — Fondasi | Docker Compose, kontrak `/runs`, interrupt/resume, migrasi, tracing | ✅ |
-| 2 — `screen_jobs` | 5 agent + CLI + 30 lowongan contoh | ✅ kode & tes · ⏳ uji 30 lowongan dengan LLM asli (menunggu provider) |
-| 3 — Workflow n8n + chat | WF1–WF7, graph `chat` (RAG + tool) | ✅ kode, ter-import, HMAC callback teruji · ⏳ Telegram, tunnel, Gmail |
-| 4 — `application_kit` | gap, CV, cover letter, claim checker | ✅ kode & tes · ⏳ uji 10 contoh dengan LLM asli |
-| 5 — Learning & tracker | `learn_preferences`, WF4, WF7 | ✅ kode & tes · ⏳ uji end-to-end lewat Telegram |
-| 6 — Eval & dokumentasi | fit/scam/claim/chat eval, biaya per hari | — |
+| 1 — Fondasi | Docker Compose, kontrak `/runs`, interrupt/resume, migrasi, tracing LangSmith | ✅ |
+| 2 — `screen_jobs` | 5 agent + CLI + 30 lowongan contoh | ✅ diuji dengan Groq asli (5/5 lowongan penipuan tertangkap) |
+| 3 — Workflow n8n + chat | WF1–WF7, graph `chat` (RAG + tool), bot Telegram (long polling) | ✅ Telegram jalan · ⏳ Gmail (WF1) menunggu OAuth |
+| 4 — `application_kit` | gap, CV, cover letter hybrid, claim checker per kalimat | ✅ diuji dengan Groq asli |
+| 5 — Learning & tracker | `learn_preferences`, WF4, WF7 | ✅ |
+| Uji beban | `loadtest/`: 20 batch serentak, loop revisi, 36 update Telegram, konfirmasi serentak | ✅ 20/20 |
+| 6 — Eval & dokumentasi | fit/scam/claim/chat eval, biaya per hari | ⏳ belum |
 
 **Keterbatasan yang diketahui:**
+- Run async berjalan di proses API. Jika API restart, run yang terputus ditandai `failed` saat startup dan n8n
+  dikabari; run-nya tidak dilanjutkan otomatis (konfirmasi yang terputus juga gagal, supaya aksinya tidak dobel).
+- Callback ke n8n diulang hingga 3× hanya jika belum terkirim (koneksi gagal / webhook belum siap); belum memakai
+  timestamp anti-replay (aman selama hanya di jaringan Docker lokal).
+- Dua batch screening yang berjalan BERSAMAAN tidak saling melihat untuk deteksi duplikat (WF1 menjalankan satu batch sekali jalan).
 - Email alert dipecah per lowongan berdasarkan pola link portal (`app/email_split.py`). Portal yang membungkus link dengan pelacak buram
   belum dikenali, jadi emailnya dibaca sebagai satu lowongan. Email alert juga biasanya hanya memuat ringkasan; untuk penilaian
   lengkap, kirim teks lowongannya ke bot dengan `/nilai`.
-- Run mode async berjalan di proses API; jika API restart di tengah run, status run tertinggal `running`.
-- Callback ke n8n tidak di-retry dan belum memakai timestamp (aman selama hanya di jaringan Docker lokal).
 - Kolom `embedding` tanpa dimensi tetap: index HNSW belum bisa dibuat; cukup untuk pencarian 30 hari satu pengguna.
