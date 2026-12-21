@@ -41,6 +41,39 @@ def test_red_flag_teks_normal_tidak_diubah_aturan():
     assert red_flag_checker.apply_rules(llm_result, "Gaji Rp15.000.000. Kirim CV ke hr@contoh.co.id") == llm_result
 
 
+@pytest.mark.parametrize("text", [
+    "Proses rekrutmen tidak memungut biaya pendaftaran dalam bentuk apa pun.",
+    "Pendaftaran gratis, tanpa biaya administrasi.",
+    "Dokumen seperti scan KTP dan NPWP baru diminta pada tahap penandatanganan kontrak.",
+])
+def test_red_flag_aturan_tidak_menuduh_kalimat_penyangkalan_atau_tahap_kontrak(text):
+    llm_result = RedFlag(risk="low", signals=[], explanation="")
+
+    assert red_flag_checker.apply_rules(llm_result, text) == llm_result
+
+
+@pytest.mark.parametrize("text", [
+    "Tidak ada biaya pendaftaran, hanya biaya pelatihan Rp750.000 yang dibayar setelah lolos.",
+    "Lowongan tanpa pengalaman wajib bayar biaya pelatihan Rp500.000.",
+    "Kualifikasi:\n- Tanpa pengalaman\n- Transfer Rp 150.000 untuk seragam",
+    "Pelatihan gratis biaya seragam Rp 200.000 dibayar di awal",
+    "Lowongan tanpa syarat bayar Rp 100.000 untuk ID card",
+    "Proses tidak ribet cukup transfer Rp 50.000",
+])
+def test_red_flag_penyangkalan_tidak_menutupi_permintaan_biaya(text):
+    assert red_flag_checker.rule_signals(text) == ["ada permintaan biaya ke pelamar"]
+
+
+@pytest.mark.parametrize("text", [
+    "Ini bukan penipuan, kirim foto KTP Anda.",
+    "Kirim foto KTP sekarang agar setelah diterima gaji langsung cair.",
+    "Daftar sekarang, kirim kode OTP untuk proses onboarding.",
+    "Kode OTP baru diminta pada tahap penandatanganan kontrak.",
+])
+def test_red_flag_permintaan_data_sensitif_tetap_tertangkap(text):
+    assert red_flag_checker.rule_signals(text) == ["ada permintaan data sensitif di awal"]
+
+
 def judge(skills=(("terpenuhi", "SQL"),), **changes):
     checks = [SkillCheck(skill=f"s{i}", status=status, evidence=evidence) for i, (status, evidence) in enumerate(skills)]
     return FitJudgment(**{"skills": checks, "interest": "inti", "location": "sesuai", "reasons": ["cocok"],

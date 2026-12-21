@@ -1,0 +1,33 @@
+{
+ "jobs": [
+  {"id": "a1000000-0000-0000-0000-000000000001", "url": "https://jobs.example.com/2001",
+   "normalized": {"title": "Junior Data Analyst", "company": "PT Arunika Retail", "location": "Jakarta Selatan", "work_mode": "hybrid", "level": "junior", "salary": {"min": 7000000, "max": 9000000, "currency": "IDR"}, "must_have": ["SQL", "Excel"], "nice_to_have": ["Python"]},
+   "deadline": "2027-01-10", "fit_score": 86, "reasons": ["SQL dan Excel ada di profil", "minat inti data analyst", "level junior sesuai"],
+   "red_flag_risk": "low", "breakdown": {"skills": 35, "level": 20, "interest": 25, "location": 10, "learned": 5}, "missing_info": [], "red_flag_signals": [],
+   "raw_text": "Junior Data Analyst - PT Arunika Retail (Jakarta Selatan, hybrid). Dashboard penjualan Power BI. SQL dan Excel wajib, Python nilai plus. Gaji Rp7-9 juta. Deadline 10 Januari 2027."},
+  {"id": "a1000000-0000-0000-0000-000000000002", "url": "https://jobs.example.com/2002",
+   "normalized": {"title": "Data Analyst (Junior)", "company": "Dompetku Fintech", "location": "Indonesia", "work_mode": "remote", "level": "junior", "salary": {"min": null, "max": null, "currency": "IDR"}, "must_have": ["SQL", "Python", "Pandas"], "nice_to_have": []},
+   "deadline": "2026-12-28", "fit_score": 82, "reasons": ["SQL, Python, Pandas ada di profil", "minat fintech", "remote sesuai"],
+   "red_flag_risk": "low", "breakdown": {"skills": 35, "level": 20, "interest": 25, "location": 10, "learned": 5}, "missing_info": ["gaji tidak disebut"], "red_flag_signals": [],
+   "raw_text": "Data Analyst (Junior) - Dompetku Fintech, remote Indonesia. Analisis transaksi e-wallet. Wajib SQL, Python (Pandas). Lamar sebelum 28 Desember 2026."},
+  {"id": "a1000000-0000-0000-0000-000000000003", "url": "https://jobs.example.com/2003",
+   "normalized": {"title": "Junior Data Engineer", "company": "PT Awan Data", "location": "Jakarta", "work_mode": "hybrid", "level": "junior", "salary": {"min": null, "max": null, "currency": "IDR"}, "must_have": ["Python", "SQL", "Airflow", "Spark"], "nice_to_have": ["Docker"]},
+   "deadline": null, "fit_score": 58, "reasons": ["Python dan SQL ada di profil", "Airflow dan Spark belum ada di profil", "bidang berkaitan"],
+   "red_flag_risk": "low", "breakdown": {"skills": 18, "level": 20, "interest": 15, "location": 10, "learned": 5}, "missing_info": ["gaji tidak disebut", "deadline tidak disebut"], "red_flag_signals": [],
+   "raw_text": "Junior Data Engineer - PT Awan Data, Jakarta, hybrid. Pipeline ETL dengan Airflow dan Spark, BigQuery. Python, SQL wajib."},
+  {"id": "a1000000-0000-0000-0000-000000000004", "url": "https://jobs.example.com/2004",
+   "normalized": {"title": "Admin Data Entry", "company": "PT Maju Sejahtera Abadi", "location": "Jakarta", "work_mode": "onsite", "level": "unknown", "salary": {"min": 8000000, "max": 8000000, "currency": "IDR"}, "must_have": [], "nice_to_have": []},
+   "deadline": null, "fit_score": null, "reasons": null,
+   "red_flag_risk": "high", "breakdown": null, "missing_info": [], "red_flag_signals": ["ada permintaan biaya ke pelamar", "kontak hanya nomor pribadi"],
+   "raw_text": "Lowongan Admin Data Entry PT Maju Sejahtera Abadi, Jakarta. Gaji Rp8 juta. Wajib pelatihan dengan biaya pelatihan Rp750.000. Hubungi HRD Ibu Rina 0812-xxxx-1234."},
+  {"id": "a1000000-0000-0000-0000-000000000005", "url": "https://jobs.example.com/2005",
+   "normalized": {"title": "Business Intelligence Intern", "company": "Belanjaku", "location": "Jakarta Barat", "work_mode": "onsite", "level": "intern", "salary": {"min": 4000000, "max": 4000000, "currency": "IDR"}, "must_have": ["SQL", "Excel"], "nice_to_have": []},
+   "deadline": "2027-01-31", "fit_score": 79, "reasons": ["SQL dan Excel ada di profil", "minat business intelligence", "magang sesuai ekspektasi level"],
+   "red_flag_risk": "low", "breakdown": {"skills": 35, "level": 20, "interest": 25, "location": 5, "learned": 5}, "missing_info": [], "red_flag_signals": [],
+   "raw_text": "Business Intelligence Intern - Belanjaku (e-commerce), Jakarta Barat, onsite, 6 bulan. Uang saku Rp4 juta. SQL dan Excel. Daftar sebelum 31 Januari 2027."}
+ ],
+ "applications": [
+  {"job_id": "a1000000-0000-0000-0000-000000000001", "status": "interview", "applied_on": "2026-12-05", "notes": null, "updated_at": "2026-12-15", "title": "Junior Data Analyst", "company": "PT Arunika Retail", "deadline": "2027-01-10"},
+  {"job_id": "a1000000-0000-0000-0000-000000000005", "status": "sent", "applied_on": "2026-12-18", "notes": null, "updated_at": "2026-12-18", "title": "Business Intelligence Intern", "company": "Belanjaku", "deadline": "2027-01-31"}
+ ]
+}

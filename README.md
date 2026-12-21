@@ -94,6 +94,33 @@ docker compose $O run --rm --no-deps -T agent-api python -u /loadtest/bombard.py
 docker compose up -d --remove-orphans agent-api n8n   # kembali ke mode normal
 ```
 
+### Eval (LLM asli, data dummy)
+
+Dataset berlabel di `evals/`, dinilai terhadap `data/profile.example.json`: 30 lowongan fit (10 cocok / 10 mungkin /
+10 tidak), 24 lowongan scam (12 bodong / 12 asli, termasuk kalimat jebakan seperti "tidak memungut biaya pendaftaran"),
+20 cover letter dengan 20 klaim palsu, dan 16 pertanyaan chat (data tidak ada, di luar topik, konfirmasi, prompt injection).
+Chat memakai data tiruan `evals/chat_fixture.json` (tanpa Postgres) dan dinilai oleh model STRONG sebagai juri.
+
+```bash
+.venv/Scripts/python evals/run_eval.py              # semua suite; atau: fit scam claim chat
+.venv/Scripts/python evals/run_eval.py scam --fresh # ulang dari nol
+```
+
+Hasil per item tersimpan begitu selesai (`evals/results/*.jsonl`), jadi kalau kuota habis cukup jalankan ulang besok;
+ringkasan di [`evals/results/summary.md`](evals/results/summary.md). Trace masuk project LangSmith `job-hunter-eval`.
+
+| Suite | Hasil (2026-12-21) | Target BRIEF |
+|---|---|---|
+| claim | 20/20 klaim palsu tertangkap, 0 kalimat jujur ditandai | 0 klaim di luar profil ✅ |
+| scam (15/24 item) | ada peringatan (medium/high): recall 0,91 · precision 1,0. Bagian "cek dulu" (high) saja: recall 0,64 | recall ≥ 0,85 |
+| fit | ⏳ menunggu kuota FAST | Precision@10 ≥ 0,6 |
+| chat | ⏳ menunggu kuota FAST | 0 fakta tak didukung |
+
+**Biaya.** Per lowongan rata-rata normalizer ±0,8K in/0,6K out dan red flag ±0,7K in/0,1K out (FAST). Dengan harga
+Groq Des 2026 ($0,17/$0,36 per 1 juta token untuk gpt-oss-20b), screening 30 lowongan/hari ≈ $0,015 di luar fit scorer.
+Batas yang benar-benar mengikat di tier gratis adalah **jumlah request**: gpt-oss-20b hanya 100 request/hari, dan tiap
+lowongan memakai 2 (normalizer + red flag), jadi maksimal ±50 lowongan/hari, dikurangi pesan chat.
+
 ## Status
 
 | Fase | Isi | Status |
@@ -104,7 +131,7 @@ docker compose up -d --remove-orphans agent-api n8n   # kembali ke mode normal
 | 4 — `application_kit` | gap, CV, cover letter hybrid, claim checker per kalimat | ✅ diuji dengan Groq asli |
 | 5 — Learning & tracker | `learn_preferences`, WF4, WF7 | ✅ |
 | Uji beban | `loadtest/`: 20 batch serentak, loop revisi, 36 update Telegram, konfirmasi serentak | ✅ 20/20 |
-| 6 — Eval & dokumentasi | fit/scam/claim/chat eval, biaya per hari | ⏳ belum |
+| 6 — Eval & dokumentasi | `evals/`: fit/scam/claim/chat, biaya per hari | 🟡 claim & scam selesai · fit & chat menunggu kuota FAST |
 
 **Keterbatasan yang diketahui:**
 - Run async berjalan di proses API. Jika API restart, run yang terputus ditandai `failed` saat startup dan n8n

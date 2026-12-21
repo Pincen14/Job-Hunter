@@ -4,7 +4,8 @@ Catat FAKTA yang tertulis (atau tidak tertulis) di lowongan. Jangan menilai atau
 Tingkat (risk):
 - high: pelamar diminta membayar sesuatu (pendaftaran, pelatihan, seragam, deposit, membership), ATAU diminta data yang
   bisa disalahgunakan sebelum ada wawancara (foto/scan KTP, nomor rekening, OTP, PIN).
-- medium: nama perusahaan tidak disebut, ATAU kontak hanya nomor/akun pribadi, ATAU menjanjikan pasti diterima
+- medium: nama perusahaan tidak disebut, ATAU kontak hanya nomor WA/telepon atau akun
+  Telegram/media sosial (tanpa email berdomain perusahaan atau situs/halaman karier resmi), ATAU menjanjikan pasti diterima
   atau tanpa seleksi.
 - low: selain itu.
 

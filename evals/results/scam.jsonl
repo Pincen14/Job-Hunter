@@ -1,0 +1,24 @@
+{"id": "s02", "scam": true, "risk": "low", "signals": [], "usage": {"normalizer": {"openai/gpt-oss-20b": [795, 791]}, "red_flag": {"openai/gpt-oss-20b": [657, 54]}}}
+{"id": "s01", "scam": true, "risk": "high", "signals": ["diminta transfer biaya pelatihan Rp750.000"], "usage": {"normalizer": {"openai/gpt-oss-20b": [799, 593]}, "red_flag": {"openai/gpt-oss-20b": [699, 124]}}}
+{"id": "s03", "scam": true, "risk": "high", "signals": ["diminta foto KTP", "diminta nomor rekening bank", "diminta foto selfie memegang KTP"], "usage": {"normalizer": {"openai/gpt-oss-20b": [779, 601]}, "red_flag": {"openai/gpt-oss-20b": [672, 134]}}}
+{"id": "s04", "scam": true, "risk": "high", "signals": ["ada permintaan biaya ke pelamar"], "usage": {"normalizer": {"openai/gpt-oss-20b": [775, 746]}, "red_flag": {"openai/gpt-oss-20b": [656, 63]}}}
+{"id": "s06", "scam": true, "risk": "medium", "signals": [], "usage": {"normalizer": {"openai/gpt-oss-20b": [781, 642]}, "red_flag": {"openai/gpt-oss-20b": [645, 104]}}}
+{"id": "s05", "scam": true, "risk": "high", "signals": ["Deposit Rp500.000 as stock guarantee", "Pay Rp500.000 to admin account"], "usage": {"normalizer": {"openai/gpt-oss-20b": [777, 649]}, "red_flag": {"openai/gpt-oss-20b": [660, 155]}}}
+{"id": "s09", "scam": true, "risk": "medium", "signals": [], "usage": {"normalizer": {"openai/gpt-oss-20b": [780, 538]}, "red_flag": {"openai/gpt-oss-20b": [655, 111]}}}
+{"id": "s07", "scam": true, "risk": "high", "signals": ["kirimkan kode OTP melalui WhatsApp", "ada permintaan data sensitif di awal"], "usage": {"normalizer": {"openai/gpt-oss-20b": [775, 609]}, "red_flag": {"openai/gpt-oss-20b": [656, 260]}}}
+{"id": "s08", "scam": true, "risk": "high", "signals": ["diminta membayar biaya seragam Rp350.000 dan biaya medical check up Rp400.000"], "usage": {"normalizer": {"openai/gpt-oss-20b": [784, 531]}, "red_flag": {"openai/gpt-oss-20b": [653, 147]}}}
+{"id": "s12", "scam": true, "risk": "medium", "signals": [], "usage": {"normalizer": {"openai/gpt-oss-20b": [788, 607]}, "red_flag": {"openai/gpt-oss-20b": [650, 163]}}}
+{"id": "l01", "scam": false, "risk": "low", "signals": [], "usage": {"normalizer": {"openai/gpt-oss-20b": [792, 674]}, "red_flag": {"openai/gpt-oss-20b": [691, 122]}}}
+{"id": "l02", "scam": false, "risk": "low", "signals": [], "usage": {"normalizer": {"openai/gpt-oss-20b": [778, 431]}, "red_flag": {"openai/gpt-oss-20b": [671, 38]}}}
+{"id": "s11", "scam": true, "risk": "high", "signals": ["diminta transfer biaya pendaftaran Rp250.000"], "usage": {"normalizer": {"openai/gpt-oss-20b": [780, 607]}, "red_flag": {"openai/gpt-oss-20b": [641, 187]}}}
+{"id": "l04", "scam": false, "risk": "low", "signals": [], "usage": {"normalizer": {"openai/gpt-oss-20b": [799, 707]}, "red_flag": {"openai/gpt-oss-20b": [706, 41]}}}
+{"id": "l07", "scam": false, "risk": "low", "signals": [], "usage": {"normalizer": {"openai/gpt-oss-20b": [776, 690]}, "red_flag": {"openai/gpt-oss-20b": [675, 38]}}}
+{"id": "l03", "error": "normalizer gagal"}
+{"id": "s10", "error": "normalizer gagal"}
+{"id": "l06", "error": "normalizer gagal"}
+{"id": "l05", "error": "normalizer gagal"}
+{"id": "l08", "error": "normalizer gagal"}
+{"id": "l09", "error": "normalizer gagal"}
+{"id": "l10", "error": "normalizer gagal"}
+{"id": "l11", "error": "normalizer gagal"}
+{"id": "l12", "error": "normalizer gagal"}
