@@ -48,6 +48,7 @@ services:
       NODE_FUNCTION_ALLOW_BUILTIN: crypto
       AGENT_API_URL: http://agent-api:8000
       CALLBACK_SECRET: ${CALLBACK_SECRET}
+      TELEGRAM_API_URL: ${TELEGRAM_API_URL:-https://api.telegram.org}  # bisa diarahkan ke Telegram tiruan saat uji beban
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
@@ -69,6 +70,7 @@ services:
     environment:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_API_URL: ${TELEGRAM_API_URL:-https://api.telegram.org}
     depends_on:
       - n8n
 

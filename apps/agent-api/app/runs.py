@@ -1,5 +1,6 @@
 """Eksekusi graph + penyimpanan status run + callback HMAC (docs/ARCHITECTURE.md §13)."""
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import json
@@ -9,6 +10,7 @@ from typing import Any
 import httpx
 import psycopg
 from psycopg.types.json import Jsonb
+from langgraph.types import Command
 from psycopg_pool import AsyncConnectionPool
 
 from app.config import settings
@@ -77,17 +79,37 @@ def _jsonb(obj: Any) -> Jsonb | None:
 # Graph yang interrupt-nya hanya boleh ada satu: run baru membatalkan run lama yang masih menunggu,
 # supaya tombol Ya/Setujui yang lama tidak bisa menyetujui aksi/usulan yang berbeda.
 SINGLE_PENDING_GRAPHS = ("learn_preferences",)
+REPLACED = "dibatalkan: digantikan run baru"
+
+
+async def _expire_other_interrupts(pool: AsyncConnectionPool, thread_id: str, run_id: str) -> None:
+    """Dipanggil DI DALAM kunci thread: checkpoint thread akan berubah, jadi konfirmasi run lain sudah basi."""
+    async with pool.connection() as conn:
+        await conn.execute(
+            "UPDATE runs SET status = 'failed', error = %s, interrupt = NULL, updated_at = now() "
+            "WHERE thread_id = %s AND status = 'interrupted' AND id <> %s",
+            (REPLACED, thread_id, run_id),
+        )
+
+
+async def _is_stale_resume(pool: AsyncConnectionPool, graph, config: dict, run_id: str) -> bool:
+    """Tombol yang ditekan harus sama dengan konfirmasi yang SEDANG menunggu di checkpoint thread.
+
+    Beda → run lain sudah memakai thread setelah tombol ini dibuat; melanjutkan berarti menjalankan aksi lain.
+    """
+    row = await get(pool, run_id)
+    pending = await _pending_interrupt(graph, config)
+    return pending is None or json.loads(_dumps(pending)) != row["interrupt"]
 
 
 async def create(pool: AsyncConnectionPool, run_id: str, graph: str, graph_input: dict, callback_url: str | None,
                  thread_id: str | None = None) -> dict:
     async with pool.connection() as conn:
-        if thread_id or graph in SINGLE_PENDING_GRAPHS:
+        if graph in SINGLE_PENDING_GRAPHS:
             await conn.execute(
-                "UPDATE runs SET status = 'failed', error = 'dibatalkan: digantikan run baru', interrupt = NULL, "
-                "updated_at = now() WHERE status = 'interrupted' AND "
-                "(thread_id = %s OR (%s::text IS NULL AND graph = %s))",
-                (thread_id, thread_id, graph),
+                "UPDATE runs SET status = 'failed', error = %s, interrupt = NULL, updated_at = now() "
+                "WHERE status = 'interrupted' AND graph = %s",
+                (REPLACED, graph),
             )
         cur = await conn.execute(
             "INSERT INTO runs (id, graph, status, input, callback_url, thread_id) "
@@ -107,7 +129,7 @@ async def claim_for_resume(pool: AsyncConnectionPool, run_id: str) -> dict | Non
     """interrupted → running secara atomik; None jika run tidak sedang menunggu resume."""
     async with pool.connection() as conn:
         cur = await conn.execute(
-            "UPDATE runs SET status = 'running', interrupt = NULL, updated_at = now() "
+            "UPDATE runs SET status = 'running', updated_at = now() "
             "WHERE id = %s AND status = 'interrupted' RETURNING *",
             (run_id,),
         )
@@ -125,6 +147,7 @@ async def _finish(pool: AsyncConnectionPool, run_id: str, status: str, output: A
 
 
 # ponytail: kunci di memori proses; cukup untuk satu instance API. Pindah ke advisory lock Postgres jika di-scale.
+# Hanya run ber-thread (chat) yang dikunci: kuncinya per chat, jadi jumlahnya terbatas.
 _locks: dict[str, asyncio.Lock] = {}
 
 
@@ -158,11 +181,39 @@ async def execute(pool: AsyncConnectionPool, graph, graph_name: str, run_id: str
         "run_name": graph_name,
         "metadata": {"thread_id": thread_id or run_id, "api_run_id": run_id},
     }
+    # Satu thread (chat) tidak boleh dijalankan dua kali bersamaan: checkpoint bisa saling menimpa.
+    # Status juga disimpan di dalam kunci, supaya run berikutnya selalu melihat interrupt run ini.
+    # Run tanpa thread (thread = run_id) tidak pernah berebut: resume ganda sudah ditolak claim_for_resume.
+    async with _thread_lock(thread_id) if thread_id else contextlib.nullcontext():
+        row = await _guard_thread(pool, graph, config, run_id, graph_input, thread_id)
+        if row is None:
+            row = await _run_and_store(pool, graph, config, run_id, graph_input)
+
+    run = to_public(row)
+    if callback_url:
+        await send_callback(callback_url, run)
+    return run
+
+
+async def _guard_thread(pool: AsyncConnectionPool, graph, config: dict, run_id: str, graph_input: Any,
+                        thread_id: str | None) -> dict | None:
+    """Di dalam kunci thread: tolak tombol basi, lalu basikan konfirmasi run lain. Mengembalikan row jika run berhenti."""
+    if not thread_id:
+        return None
+    try:
+        if isinstance(graph_input, Command) and await _is_stale_resume(pool, graph, config, run_id):
+            return await _finish(pool, run_id, "failed", None, None, REPLACED)
+        await _expire_other_interrupts(pool, thread_id, run_id)
+    except Exception as exc:  # DB putus dll.: jangan biarkan run tersangkut 'running'
+        log.exception("persiapan run %s gagal", run_id)
+        return await _finish(pool, run_id, "failed", None, None, _error_text(exc))
+    return None
+
+
+async def _run_and_store(pool: AsyncConnectionPool, graph, config: dict, run_id: str, graph_input: Any) -> dict:
     status, output, interrupt, error = "completed", None, None, None
     try:
-        # Satu thread (chat) tidak boleh dijalankan dua kali bersamaan: checkpoint bisa saling menimpa.
-        async with _thread_lock(config["configurable"]["thread_id"]):
-            result = await graph.ainvoke(graph_input, config)
+        result = await graph.ainvoke(graph_input, config)
         interrupts = result.pop("__interrupt__", None)
         if interrupts:
             # ponytail: hanya interrupt pertama yang diekspos; cukup selama tiap graph menunggu satu jawaban.
@@ -181,11 +232,7 @@ async def execute(pool: AsyncConnectionPool, graph, graph_name: str, run_id: str
     except (ValueError, psycopg.DataError) as exc:  # hasil graph tidak bisa disimpan (NaN, NUL, ...)
         log.exception("hasil run %s tidak bisa disimpan", run_id)
         row = await _finish(pool, run_id, "failed", None, None, f"hasil tidak bisa disimpan: {_error_text(exc)}")
-
-    run = to_public(row)
-    if callback_url:
-        await send_callback(callback_url, run)
-    return run
+    return row
 
 
 async def send_callback(url: str, run: dict) -> None:

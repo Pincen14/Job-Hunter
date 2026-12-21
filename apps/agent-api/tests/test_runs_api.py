@@ -3,11 +3,14 @@
 Jalankan di dalam container (psycopg async tidak jalan di event loop default Windows):
     docker compose exec agent-api pytest
 """
+import asyncio
 import os
 import uuid
+from types import SimpleNamespace
 
 import psycopg
 import pytest
+from langgraph.types import Command
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not TEST_DATABASE_URL, reason="butuh Postgres tes; jalankan di container")
@@ -144,6 +147,103 @@ def test_run_chat_baru_membatalkan_konfirmasi_lama_di_thread_yang_sama(client, m
 
     assert client.post(f"/runs/{old}/resume", json={"value": {"approved": True}}).status_code == 409
     assert client.get(f"/runs/{other}").json()["status"] == "interrupted"
+
+
+class _AsksConfirmation:
+    """Graph chat palsu: tiap pesan berhenti meminta konfirmasi; checkpoint per thread menyimpan yang terakhir.
+
+    Resume menjalankan aksi yang sedang menunggu di checkpoint, sama seperti LangGraph sungguhan.
+    """
+
+    def __init__(self):
+        self.pending: dict[str, dict] = {}
+        self.executed: list[dict] = []
+
+    async def ainvoke(self, graph_input, config):
+        await asyncio.sleep(0.05)
+        thread = config["configurable"]["thread_id"]
+        if isinstance(graph_input, Command):
+            self.executed.append(self.pending.pop(thread))
+            return {"reply": "ok"}
+        self.pending[thread] = {"aksi": graph_input["aksi"]}
+        return {"__interrupt__": [SimpleNamespace(value=self.pending[thread])]}
+
+    async def aget_state(self, config):
+        pending = self.pending.get(config["configurable"]["thread_id"])
+        return SimpleNamespace(interrupts=[SimpleNamespace(value=pending)] if pending else [])
+
+
+def _race(steps) -> tuple:
+    """Jalankan skenario di Postgres tes; steps(pool, graph, thread) → nilai yang diperiksa tes."""
+    from app import db
+
+    async def scenario():
+        pool = db.make_pool(TEST_DATABASE_URL)
+        await pool.open()
+        try:
+            return await steps(pool, _AsksConfirmation(), f"tg-race-{uuid.uuid4()}")
+        finally:
+            await pool.close()
+
+    return asyncio.run(scenario())
+
+
+def test_pesan_serentak_di_thread_sama_hanya_konfirmasi_terakhir_yang_berlaku():
+    # Ditemukan uji beban: run dibuat sebelum run sebelumnya sempat 'interrupted' → tombol lama tetap hidup.
+    from app import runs
+
+    async def steps(pool, graph, thread):
+        ids = [str(uuid.uuid4()) for _ in range(4)]
+        for run_id in ids:  # semua dibuat sebelum ada yang selesai, seperti 4 pesan Telegram beruntun
+            await runs.create(pool, run_id, "chat", {}, None, thread)
+        await asyncio.gather(*(runs.execute(pool, graph, "chat", i, {"aksi": n}, None, thread) for n, i in enumerate(ids)))
+        return [(await runs.get(pool, i))["status"] for i in ids]
+
+    statuses = _race(steps)
+
+    assert statuses.count("interrupted") == 1
+    assert statuses.count("failed") == 3
+
+
+def test_tombol_lama_yang_didahului_run_baru_tidak_menjalankan_aksi_baru():
+    from app import runs
+
+    async def steps(pool, graph, thread):
+        old, new = str(uuid.uuid4()), str(uuid.uuid4())
+        await runs.create(pool, old, "chat", {}, None, thread)
+        await runs.execute(pool, graph, "chat", old, {"aksi": "A"}, None, thread)
+        await runs.claim_for_resume(pool, old)  # "Ya" di tombol A ditekan...
+        await runs.create(pool, new, "chat", {}, None, thread)
+        await runs.execute(pool, graph, "chat", new, {"aksi": "B"}, None, thread)  # ...tapi pesan B dapat kunci duluan
+        stale = await runs.execute(pool, graph, "chat", old, Command(resume={"approved": True}), None, thread)
+        return stale, await runs.get(pool, new), graph.executed
+
+    stale, fresh, executed = _race(steps)
+
+    assert stale["status"] == "failed" and "digantikan" in stale["error"]
+    assert fresh["status"] == "interrupted"
+    assert executed == []  # aksi B tidak dijalankan oleh tombol A
+
+
+def test_tombol_yang_masih_berlaku_tetap_jalan_walau_urutan_kunci_beda_dari_urutan_dibuat():
+    # Temuan review: A dibuat duluan tapi B dapat kunci duluan → A yang terakhir menunggu, tombol A harus jalan.
+    from app import runs
+
+    async def steps(pool, graph, thread):
+        a, b = str(uuid.uuid4()), str(uuid.uuid4())
+        await runs.create(pool, a, "chat", {}, None, thread)
+        await runs.create(pool, b, "chat", {}, None, thread)
+        await runs.execute(pool, graph, "chat", b, {"aksi": "B"}, None, thread)
+        await runs.execute(pool, graph, "chat", a, {"aksi": "A"}, None, thread)
+        await runs.claim_for_resume(pool, a)
+        resumed = await runs.execute(pool, graph, "chat", a, Command(resume={"approved": True}), None, thread)
+        return resumed, (await runs.get(pool, b))["status"], graph.executed
+
+    resumed, b_status, executed = _race(steps)
+
+    assert resumed["status"] == "completed"
+    assert b_status == "failed"
+    assert executed == [{"aksi": "A"}]
 
 
 def test_thread_id_ditolak_untuk_graph_selain_chat(client):

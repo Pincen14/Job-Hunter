@@ -82,6 +82,18 @@ Lalu, sekali saja:
 docker compose exec agent-api pytest     # semua tes; tes database memakai jobhunter_test, LLM diganti versi palsu
 ```
 
+**Uji beban (agent-api + n8n + callback, tanpa kuota Groq & tanpa spam Telegram).** `loadtest/override.yml`
+menambah LLM & Telegram tiruan dan memindah agent-api ke `jobhunter_test`. Skripnya menjalankan 20 batch screening
+serentak, loop revisi kit, 36 update Telegram ke WF3, dan konfirmasi serentak di thread yang sama (20 cek PASS/FAIL).
+
+```bash
+O="-f docker-compose.yml -f loadtest/override.yml"
+docker compose $O up -d mock agent-api n8n    # n8n: import ulang + publish workflow jika belum
+docker compose $O run --rm --no-deps -T agent-api python -m app.cli load-profile /data/profile.example.json
+docker compose $O run --rm --no-deps -T agent-api python -u /loadtest/bombard.py
+docker compose up -d --remove-orphans agent-api n8n   # kembali ke mode normal
+```
+
 ## Status
 
 | Fase | Isi | Status |

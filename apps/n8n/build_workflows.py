@@ -5,7 +5,7 @@ Workflow ditulis sebagai kode supaya bisa di-review & di-diff; hasilnya di-impor
     docker compose exec n8n n8n import:workflow --separate --input=/workflows
 Setelah di-import, workflow bisa diedit visual di n8n (lalu export ulang jika ingin disimpan).
 
-Env n8n yang dipakai: AGENT_API_URL, CALLBACK_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
+Env n8n yang dipakai: AGENT_API_URL, CALLBACK_SECRET, TELEGRAM_API_URL (tiruan saat uji), TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
 TELEGRAM_WEBHOOK_SECRET, RSS_FEEDS (dipisah koma).
 """
 import json
@@ -19,7 +19,7 @@ CALLBACK_BASE = "http://n8n:5678/webhook"
 
 TG = r"""
 const tg = (method, body) => this.helpers.httpRequest({
-  method: 'POST', url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/${method}`,
+  method: 'POST', url: `${$env.TELEGRAM_API_URL || 'https://api.telegram.org'}/bot${$env.TELEGRAM_BOT_TOKEN}/${method}`,
   body: { chat_id: $env.TELEGRAM_CHAT_ID, ...body }, json: true,
 });
 const api = (method, path, body) => this.helpers.httpRequest({
@@ -90,7 +90,7 @@ def http_json(name, method, url, body_expr, x, y):
 
 def telegram_send(name, x, y):
     """Kirim tiap item {text, reply_markup?} ke chat pengguna lewat Bot API."""
-    return http_json(name, "POST", "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+    return http_json(name, "POST", "={{ $env.TELEGRAM_API_URL || 'https://api.telegram.org' }}/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
                      "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: $json.text, reply_markup: $json.reply_markup, "
                      "disable_web_page_preview: true } }}", x, y)
 
@@ -255,7 +255,7 @@ const decision = { a: 'apply', s: 'save', k: 'skip' }[kind];
 await api('POST', '/feedback', { job_id: id, decision });
 const label = { apply: 'Siap! Kit lamaran sedang disiapkan…', save: 'Disimpan ⭐', skip: 'Dilewati' }[decision];
 await this.helpers.httpRequest({ method: 'POST', json: true,
-  url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+  url: `${$env.TELEGRAM_API_URL || 'https://api.telegram.org'}/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
   body: { callback_query_id: callback_id, text: label } });
 if (decision === 'skip') {
   const button = (text, code) => ({ text, callback_data: `r:${id}:${code}` });
@@ -276,7 +276,7 @@ const reason = { g: 'gaji tidak sesuai', l: 'lokasi/mode kerja tidak cocok', v: 
   b: 'bidang tidak diminati', p: 'kurang cocok dengan perusahaannya', s: 'syarat tidak terpenuhi' }[code];
 if (!reason) return [];
 await this.helpers.httpRequest({ method: 'POST', json: true,
-  url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+  url: `${$env.TELEGRAM_API_URL || 'https://api.telegram.org'}/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
   body: { callback_query_id: callback_id } });
 await api('POST', '/feedback/reason', { job_id: id, reason });
 await tg('editMessageText', { message_id, text: `Dicatat: ${reason}.` });
@@ -329,11 +329,12 @@ return [{ json: { status: run.status } }];
 CONFIRM = TG + CHAT_REPLY + r"""
 const { id: runId, approved, callback_id } = $input.first().json;
 await this.helpers.httpRequest({ method: 'POST', json: true,
-  url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+  url: `${$env.TELEGRAM_API_URL || 'https://api.telegram.org'}/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
   body: { callback_query_id: callback_id, text: approved ? 'Diproses…' : 'Dibatalkan' } });
 let run;
 try {
   run = await api('POST', `/runs/${runId}/resume`, { value: { approved }, mode: 'sync' });
+  if (run.status === 'failed' && String(run.error).includes('digantikan')) throw new Error('kedaluwarsa');
 } catch (e) {
   await tg('sendMessage', { text: 'Konfirmasi ini sudah kedaluwarsa atau sudah diproses.' });
   return [];
@@ -345,7 +346,7 @@ return [{ json: { status: run.status } }];
 PREFERENCE = TG + r"""
 const { id: runId, approved, callback_id } = $input.first().json;
 await this.helpers.httpRequest({ method: 'POST', json: true,
-  url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
+  url: `${$env.TELEGRAM_API_URL || 'https://api.telegram.org'}/bot${$env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`,
   body: { callback_query_id: callback_id, text: approved ? 'Disetujui' : 'Ditolak' } });
 try {
   const run = await api('POST', `/runs/${runId}/resume`, { value: { approved }, mode: 'sync' });

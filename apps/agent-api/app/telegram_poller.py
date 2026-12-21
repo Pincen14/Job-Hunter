@@ -48,7 +48,7 @@ def main() -> None:
     if not token or not secret:
         log.info("TELEGRAM_BOT_TOKEN / TELEGRAM_WEBHOOK_SECRET belum diisi; poller berhenti")
         return
-    api = f"https://api.telegram.org/bot{token}"
+    api = f"{os.environ.get('TELEGRAM_API_URL', 'https://api.telegram.org')}/bot{token}"
     url = os.environ.get("TELEGRAM_FORWARD_URL", "http://n8n:5678/webhook/telegram")
     offset = 0
     log.info("menunggu pesan Telegram")

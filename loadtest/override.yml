@@ -1,0 +1,23 @@
+services:
+  mock:
+    image: jobhunter-agent-api
+    command: python -u /loadtest/mock_services.py
+    volumes:
+      - type: bind
+        source: ./loadtest
+        target: /loadtest
+        read_only: true
+  agent-api:
+    environment:
+      LLM_BASE_URL: http://mock:9000/v1
+      LLM_API_KEY: mock
+      LANGSMITH_TRACING: "false"
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/jobhunter_test
+    volumes:
+      - type: bind
+        source: ./loadtest
+        target: /loadtest
+        read_only: true
+  n8n:
+    environment:
+      TELEGRAM_API_URL: http://mock:9000
